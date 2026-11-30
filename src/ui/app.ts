@@ -32,6 +32,17 @@ import {
   usine,
 } from "../sim/usine";
 import { habillerNarration, installerNarration } from "./narration";
+import {
+  brancherDessinNiveau2,
+  changeNiveau2,
+  clicNiveau2,
+  commencerNiveau2,
+  lireSauvegardeNiveau2,
+  pageNiveau2,
+  quitterNiveau2,
+  submitNiveau2,
+  surfaceNiveau2,
+} from "./niveau2";
 import { ouvrirInventaire } from "./panneau-inventaire";
 import { QUANTITE_MAX, QUANTITE_MIN, bornerQuantite, filtrerChiffres } from "./quantite";
 import { resultatDepuisPartie } from "../online/depuis-partie";
@@ -75,6 +86,7 @@ export function monter(element: HTMLElement): void {
   const seed = seedDansUrl();
   if (seed) ecrireSeed(seed);
   installerNarration();
+  brancherDessinNiveau2(() => dessiner());
   dessiner();
   try {
     void renvoyerFile(clientEleve(), stockageNavigateur())
@@ -105,6 +117,7 @@ function dessiner(): void {
 }
 
 function commencer(seed: string, pseudo: string): void {
+  quitterNiveau2();
   const stockage = stockageNavigateur();
   memoriserPseudo(stockage, pseudo);
   nouvelIdPartie(stockage);
@@ -179,6 +192,7 @@ function lienProf(): string {
 }
 
 function page(): string {
+  if (surfaceNiveau2() !== "off") return pageNiveau2();
   return `${bandeau()}${ecran === "accueil" ? accueil() : ecran === "exercice" ? ecranExercice() : ecranJeu()}`;
 }
 
@@ -215,9 +229,14 @@ function accueil(): string {
           <p class="muted">3 à 20 caractères : lettres, chiffres, espace, tiret, underscore ou point.</p></div>
         <div class="champ"><label>Graine de la partie <input name="seed" required value="${esc(seed)}" placeholder="ex. 2026"></label>
           <p class="muted">La même graine rejoue les mêmes pannes. Le professeur peut l'imposer dans l'adresse, par exemple <span>?seed=2026.</span></p></div>
+        <fieldset><legend>Niveau</legend>
+          <label class="ligne"><input type="radio" name="niveau" value="1" checked> <span>Niveau 1 — la remplisseuse</span></label>
+          <label class="ligne"><input type="radio" name="niveau" value="2"> <span>Niveau 2 — la ligne et son goulot</span></label>
+        </fieldset>
         <div class="actions"><button type="submit">Commencer la semaine 1</button></div>
       </form>
     </section>
+    ${carteNiveau2()}
     ${
       sauvegarde
         ? `<section class="carte"><h2>Partie en cours sur cet ordinateur</h2>
@@ -232,6 +251,7 @@ function accueil(): string {
       <h2>S'entraîner sur l'historique d'exercice</h2>
       <p>Dix semaines déjà jouées, quatre pannes de remplisseuse, Tr = 800 h. Les indicateurs se calculent à la main, avec la même tolérance que dans la partie.</p>
       <button type="button" class="secondaire" data-action="exercice">Ouvrir l'exercice</button>
+      <button type="button" class="secondaire" data-action="exercice-ligne">Exercice de la ligne (niveau 2)</button>
     </section>
     <p class="lien-prof"><a href="${esc(lienProf())}">Espace prof</a></p>
   </main>`;
@@ -624,7 +644,19 @@ function onSubmit(event: Event): void {
     }
     erreurAccueil = "";
     brouillonAccueil = { pseudo: "", seed: "" };
+    if (data.get("niveau") === "2") {
+      partie = null;
+      ecran = "jeu";
+      commencerNiveau2(seed, pseudo);
+      dessiner();
+      return;
+    }
     commencer(seed, pseudo);
+    return;
+  }
+  if (form.dataset.form?.startsWith("n2-")) {
+    submitNiveau2(form);
+    dessiner();
     return;
   }
   // L'exercice s'ouvre depuis l'accueil : il n'y a pas encore de partie.
@@ -728,6 +760,10 @@ function onClick(event: Event): void {
   }
   const bouton = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
   if (!bouton) return;
+  if (clicNiveau2(bouton)) {
+    dessiner();
+    return;
+  }
   const action = bouton.dataset.action;
   if (action === "inventaire") {
     ouvrirInventaire(() => partie, bouton);
@@ -742,6 +778,7 @@ function onClick(event: Event): void {
     dessiner();
   }
   if (action === "accueil") {
+    quitterNiveau2();
     ecran = "accueil";
     flash = "";
     dessiner();
@@ -766,6 +803,10 @@ function onClick(event: Event): void {
 
 function onChange(event: Event): void {
   const form = (event.target as HTMLElement).closest("form");
+  if (form && changeNiveau2(form)) {
+    dessiner();
+    return;
+  }
   if (!form || form.dataset.form !== "intervention") return;
   lireBrouillon(form);
   flash = "";
@@ -899,6 +940,17 @@ function exerciceSeed(): string {
 
 function brouillonInitial(): Brouillon {
   return { nature: "curatif", intervenant: "interne", approvisionnement: "", curatifDiffere: false };
+}
+
+function carteNiveau2(): string {
+  const sauve = lireSauvegardeNiveau2();
+  if (!sauve) return "";
+  return `<section class="carte"><h2>Niveau 2 en cours sur cet ordinateur</h2>
+    <p>${esc(sauve.pseudo)} · graine ${esc(sauve.seedLabel)} · semaine ${sauve.tour} · ${esc(sauve.phase)}</p>
+    <div class="actions">
+      <button type="button" data-action="reprendre-n2">Reprendre le niveau 2</button>
+      <button type="button" class="secondaire" data-action="oublier-n2">Effacer cette sauvegarde</button>
+    </div></section>`;
 }
 
 function nomCourt(id: string): string {
