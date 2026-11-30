@@ -104,7 +104,7 @@ h3 { font-size: 1.05rem; margin: 0 0 8px; }
 .machine strong, .machine span { display: block; }
 .machine span { color: var(--encre-douce); font-size: 0.85rem; }
 .machine.goulot { background: #e7f3f2; border-color: #9dccc8; }
-.machine.goulot.arret { background: var(--rouge-fond); border-color: #e3b4b0; }
+.machine.arret, .machine.goulot.arret { background: var(--rouge-fond); border-color: #e3b4b0; }
 .machine.hors { opacity: 0.72; }
 
 .chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
@@ -230,6 +230,20 @@ button.pas-qte {
 .barre { position: relative; height: 28px; background: #dceee6; border-radius: 999px; overflow: hidden; }
 .barre i { position: absolute; top: 0; bottom: 0; background: #c4493a; }
 .jours { display: flex; justify-content: space-between; color: var(--encre-douce); font-size: 0.8rem; margin-top: 4px; }
+
+.grille-saisie { display: grid; gap: 8px; }
+@media (min-width: 700px) {
+  .grille-saisie { grid-template-columns: 1.4fr 0.6fr 1fr; align-items: end; }
+}
+form[data-form^="n2-"] input:not([type="radio"]):not([type="checkbox"]),
+form[data-form^="n2-"] select {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #c9bfb0;
+  background: white;
+}
 
 .palier { display: inline-block; margin: 0 0 8px; padding: 4px 10px; border-radius: 999px; font-weight: 700; }
 .palier.oui { background: var(--vert-fond); color: var(--vert); }
