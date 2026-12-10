@@ -261,3 +261,79 @@ form[data-form^="n2-"] select {
 
 .devis { background: #f4f7f8; border-radius: 12px; padding: 12px; }
 .devis strong { font-size: 1.35rem; }
+
+.formation { font-size: 16px; }
+.formation p,
+.formation li,
+.formation label,
+.formation legend,
+.formation .alerte,
+.formation .ok { font-size: 16px; }
+.formation button,
+.formation input,
+.formation select { font-size: 16px; min-height: 44px; }
+.formation-kicker {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--teal-fonce);
+}
+.formation-temps {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.formation-temps li {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #e7dfd2;
+  color: var(--encre-douce);
+}
+.formation-temps li.faite { background: #d9efe6; color: var(--vert); }
+.formation-temps li.active { background: var(--marine); color: white; }
+.formation-badge-nom { margin: 0 0 12px; font-weight: 700; }
+.formation-rappel,
+.formation-piege,
+.formation-cle,
+.formation-regle {
+  background: #f7f4ee;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.formation-etapes { margin: 8px 0 0; padding-left: 1.2em; }
+.formation-etapes li { margin: 0 0 8px; }
+.formation label.ligne {
+  min-height: 44px;
+  align-items: center;
+  padding: 10px 8px;
+  border: 1px solid var(--filet);
+  border-radius: 10px;
+  margin: 0 0 8px;
+}
+.formation input[type="radio"] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin-top: 0;
+}
+.formation-badge {
+  display: inline-block;
+  margin: 8px 0;
+  padding: 12px 16px;
+  border-radius: 999px;
+  background: #e7f3f2;
+  color: var(--teal-fonce);
+  font-weight: 700;
+  font-size: 18px;
+  border: 2px solid #9dccc8;
+}
+@media (max-width: 420px) {
+  .formation .actions { flex-direction: column; }
+  .formation .actions button { width: 100%; }
+}
