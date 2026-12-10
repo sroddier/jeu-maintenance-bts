@@ -1,17 +1,11 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { EMAIL_PROF, SUPABASE_CLE_PUBLIQUE, SUPABASE_URL, VERSION_JEU } from "../src/online/config";
-import { exporterCsvProf } from "../src/online/csv";
-import { formaterDateParis, jourParis } from "../src/online/dates";
+import { VERSION_JEU } from "../src/online/config";
 import { resultatDepuisPartie } from "../src/online/depuis-partie";
 import { deposerResultat, renvoyerFile, type ClientResultats, type ErreurEnvoi } from "../src/online/envoi";
-import { familleErreur, messageConnexion, messageLecture, messageSuppression } from "../src/online/erreurs";
 import { lireFile } from "../src/online/file";
 import { ligneSql, type LigneResultat } from "../src/online/ligne";
-import { CARACTERES_PSEUDO, CARACTERES_SIGNIFIANTS, CONSIGNE_PRENOM, MESSAGE_PSEUDO, pseudoValide } from "../src/online/pseudo";
+import { CONSIGNE_PRENOM, MESSAGE_PSEUDO, pseudoValide } from "../src/online/pseudo";
 import { stockageMemoire } from "../src/online/stockage";
-import { adaptateur } from "../src/online/supabase";
-import { filtrerEtTrier, ligneDepuisApi } from "../src/online/tableau";
 import { evaluerPartie, jouer, politiqueReference, demarrer } from "../src/sim/partie";
 
 const ID_A = "11111111-1111-4111-8111-111111111111";
@@ -73,33 +67,6 @@ describe("ligne envoyée", () => {
 
   it("n'envoie rien tant que la partie n'est pas finie", () => {
     expect(resultatDepuisPartie(demarrer("2026", "camille"), ID_A)).toBeNull();
-  });
-
-  it("insert sans select, avec les noms de colonnes", async () => {
-    const appels: ReturnType<typeof ligneSql>[] = [];
-    let select = 0;
-    const source = {
-      from(table: string) {
-        expect(table).toBe("resultats");
-        return {
-          insert(ligne: ReturnType<typeof ligneSql>) {
-            appels.push(ligne);
-            const promesse = Promise.resolve({ error: null });
-            return Object.assign(promesse, {
-              select() {
-                select += 1;
-                return promesse;
-              },
-            });
-          },
-        };
-      },
-    };
-    const client = adaptateur(source);
-    expect(await client.inserer(exemple(ID_A))).toBeNull();
-    expect(select).toBe(0);
-    expect(appels).toEqual([ligneSql(exemple(ID_A))]);
-    expect(appels[0]).not.toHaveProperty("created_at");
   });
 });
 
@@ -180,136 +147,6 @@ describe("file hors ligne", () => {
   });
 });
 
-describe("export CSV du professeur", () => {
-  it("écrit un fichier Excel français", () => {
-    const csv = exporterCsvProf([
-      {
-        pseudo: "camille",
-        seed: "2026",
-        niveau: 1,
-        score: 87.5,
-        ao: 92.5,
-        etoiles: 2,
-        pctCalculsJustes: 70,
-        dateParis: "16/03/2026 00:30",
-      },
-      {
-        pseudo: 'dit "lulu"',
-        seed: "a;b",
-        niveau: 1,
-        score: 100,
-        ao: 98.01,
-        etoiles: 3,
-        pctCalculsJustes: 100,
-        dateParis: "01/07/2026 14:00",
-      },
-    ]);
-    expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv.startsWith("\uFEFFPrénom;Graine;Niveau;Score;Ao;Étoiles;% calculs justes;Date (Paris)\r\n")).toBe(true);
-    expect(csv).toContain("camille;2026;1;87,5;92,5;2;70;16/03/2026 00:30\r\n");
-    expect(csv).toContain('"dit ""lulu""";"a;b";1;100;98,01;3;100;01/07/2026 14:00\r\n');
-    expect(csv.endsWith("\r\n")).toBe(true);
-  });
-});
-
-describe("dates de Paris et tableau", () => {
-  it("affiche l'heure de Paris, hiver comme été", () => {
-    expect(formaterDateParis("2026-03-15T23:30:00.000Z")).toBe("16/03/2026 00:30");
-    expect(jourParis("2026-03-15T23:30:00.000Z")).toBe("2026-03-16");
-    expect(formaterDateParis("2026-07-01T12:00:00.000Z")).toBe("01/07/2026 14:00");
-  });
-
-  it("filtre le pseudo sans tenir compte des accents, et trie le score", () => {
-    const lignes = [
-      ligneApi("1", "Camille", "2026-03-15T23:30:00.000Z", 10),
-      ligneApi("2", "Léo", "2026-07-01T12:00:00.000Z", 90),
-    ];
-    expect(filtrerEtTrier(lignes, { pseudo: "leo", debut: "", fin: "" }, { colonne: "score", sens: "desc" }).map((l) => l.id)).toEqual(["2"]);
-    expect(
-      filtrerEtTrier(lignes, { pseudo: "", debut: "2026-03-16", fin: "2026-03-16" }, { colonne: "createdAt", sens: "asc" }).map((l) => l.id),
-    ).toEqual(["1"]);
-    expect(filtrerEtTrier(lignes, { pseudo: "", debut: "", fin: "" }, { colonne: "score", sens: "desc" }).map((l) => l.score)).toEqual([90, 10]);
-  });
-
-  it("lit les nombres renvoyés en texte par la base", () => {
-    const ligne = ligneDepuisApi({
-      id: ID_A,
-      created_at: "2026-03-15T23:30:00.000Z",
-      pseudo: "camille",
-      seed: "2026",
-      niveau: 1,
-      score: "87.5",
-      ao: "92.5",
-      etoiles: 2,
-      pct_calculs_justes: "70",
-      version_jeu: "0.1.0",
-    });
-    expect(ligne).toMatchObject({ score: 87.5, ao: 92.5, pctCalculsJustes: 70, etoiles: 2 });
-  });
-});
-
-describe("messages d'erreur", () => {
-  it("traduit les identifiants, la table absente et l'absence de droit", () => {
-    expect(messageConnexion({ message: "Invalid login credentials" })).toBe("Identifiants incorrects.");
-    expect(messageLecture({ code: "PGRST205", message: "Could not find the table public.resultats" })).toContain("supabase/schema.sql");
-    expect(messageLecture({ code: "42501", message: "permission denied" })).toBe("Aucun droit pour lire les résultats.");
-    expect(messageSuppression({ code: "42501", message: "permission denied" })).toBe("Aucun droit pour supprimer ce résultat.");
-    expect(familleErreur({ message: "Failed to fetch" })).toBe("autre");
-  });
-});
-
-describe("schéma SQL", () => {
-  const sql = readFileSync(new URL("../supabase/schema.sql", import.meta.url), "utf8");
-
-  it("est rejouable et réserve la lecture au professeur", () => {
-    const minuscule = sql.toLowerCase();
-    expect(minuscule).toContain("create table if not exists");
-    expect(minuscule).toContain("enable row level security");
-    expect(minuscule).toContain("force row level security");
-    expect(minuscule).toContain("drop policy if exists");
-    expect(minuscule).toContain("for insert");
-    expect(minuscule).toContain("for select");
-    expect(minuscule).toContain("for delete");
-    expect(minuscule).not.toContain("for update");
-    expect(minuscule).toContain("grant insert");
-    expect(minuscule).toContain("grant select, delete");
-    expect(sql).toContain(EMAIL_PROF);
-    expect(sql).toContain(CARACTERES_PSEUDO);
-    expect(sql).toContain("(auth.jwt() ->> 'email')");
-    expect(sql).toContain("pseudo text not null");
-    expect(sql.toLowerCase()).not.toContain("rename column");
-  });
-
-  it("autorise le point dans la liste, et exige une lettre ou un chiffre sans le point", () => {
-    const contrainte = entre(sql, "resultats_pseudo_chk check", "resultats_seed_chk");
-    const policy = entre(sql, "policy resultats_insertion", "resultats_lecture_prof");
-    for (const bloc of [contrainte, policy]) {
-      const expressions = [...bloc.matchAll(/pseudo ~ '([^']+)'/g)].map((trouve) => trouve[1]);
-      expect(expressions).toHaveLength(2);
-      const [autorisee, obligatoire] = expressions;
-      expect(autorisee?.startsWith("^")).toBe(true);
-      expect(autorisee).toContain(".");
-      expect(autorisee).toContain(" _.-");
-      expect(obligatoire).toBe(`[${CARACTERES_SIGNIFIANTS}]`);
-      expect(obligatoire).not.toContain(".");
-    }
-    expect(sql).toContain("Prénom et initiale du nom, par exemple Karim B.");
-  });
-
-  it("publie l'adresse du projet et la clé publique prévues", () => {
-    expect(SUPABASE_URL).toBe("https://mbefjocapackbcgsmnyb.supabase.co");
-    expect(SUPABASE_CLE_PUBLIQUE.startsWith("sb_publishable_")).toBe(true);
-  });
-});
-
-function entre(texte: string, debut: string, fin: string): string {
-  const i = texte.indexOf(debut);
-  const j = texte.indexOf(fin, i + debut.length);
-  expect(i).toBeGreaterThanOrEqual(0);
-  expect(j).toBeGreaterThan(i);
-  return texte.slice(i, j);
-}
-
 function exemple(id: string): LigneResultat {
   return {
     id,
@@ -331,20 +168,5 @@ function fauxClient(appels: string[], reponses: Array<ErreurEnvoi | null>): Clie
       const prochaine = reponses.shift();
       return prochaine === undefined ? null : prochaine;
     },
-  };
-}
-
-function ligneApi(id: string, pseudo: string, createdAt: string, score: number) {
-  return {
-    id,
-    createdAt,
-    pseudo,
-    seed: "2026",
-    niveau: 1,
-    score,
-    ao: 90,
-    etoiles: 1,
-    pctCalculsJustes: 80,
-    versionJeu: "0.1.0",
   };
 }

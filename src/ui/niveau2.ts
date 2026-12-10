@@ -20,12 +20,13 @@ import { creditCalcul, evaluerCalcul, type ChampCalcul } from "../sim/saisie-niv
 import { depannageAutorise, heuresParSemaine, pieceParRef, regleDepannage, usine } from "../sim/usine";
 import { urlPublic } from "../narration/images";
 import { carteVisiteClient } from "../narration/visite";
+import { URL_ENVOI_SCORES } from "../online/config";
 import { deposerResultat } from "../online/envoi";
-import { dejaEnvoye, mettreEnFile } from "../online/file";
+import { clientFeuille, messageApresEnvoi, urlEnvoiUtilisable } from "../online/feuille";
+import { dejaEnvoye } from "../online/file";
 import { ligneValide, nombreEnvoi, versionCourante, type LigneResultat } from "../online/ligne";
 import { normaliserPseudo, pseudoValide } from "../online/pseudo";
 import { stockageNavigateur } from "../online/stockage";
-import { clientEleve } from "../online/supabase";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
 
 const CLE = "jeu-maintenance-bts-niveau2";
@@ -521,6 +522,7 @@ function pageFin(): string {
       <div class="chiffre"><b>${formatEuros(partie.enveloppeEur)}</b><span>enveloppe maintenance</span></div>
       <div class="chiffre"><b>${formatEuros(partie.possessionCumulee)}</b><span>possession, hors note</span></div>
     </div>
+    <p class="muted">L'export CSV reste disponible. La note garde la meilleure des deux premières tentatives.</p>
     ${statutScore ? `<p class="muted">${esc(statutScore)}</p>` : ""}
     <div class="actions">
       <button type="button" data-action="export-n2">Exporter le CSV</button>
@@ -812,7 +814,7 @@ function envoyerScore(): void {
     return;
   }
   if (dejaEnvoye(stockage, id)) {
-    statutScore = "Score envoyé au prof";
+    statutScore = messageApresEnvoi("envoye", URL_ENVOI_SCORES);
     return;
   }
   const evaluation = evaluerNiveau2(partie);
@@ -838,22 +840,14 @@ function envoyerScore(): void {
     statutScore = "Score non envoyé : la ligne a été refusée.";
     return;
   }
-  statutScore = "Envoi du score…";
-  let client;
-  try {
-    client = clientEleve();
-  } catch {
-    mettreEnFile(stockage, ligne);
-    statutScore = "Hors ligne : score gardé, renvoi automatique plus tard";
-    return;
-  }
-  void deposerResultat(ligne, client, stockage)
+  statutScore = urlEnvoiUtilisable(URL_ENVOI_SCORES) ? "Envoi du score…" : messageApresEnvoi("en_attente", URL_ENVOI_SCORES);
+  void deposerResultat(ligne, clientFeuille(), stockage)
     .then((statut) => {
-      statutScore = statut === "envoye" ? "Score envoyé au prof" : statut === "refuse" ? "Score non envoyé : la ligne a été refusée." : "Hors ligne : score gardé, renvoi automatique plus tard";
+      statutScore = messageApresEnvoi(statut, URL_ENVOI_SCORES);
       redessiner();
     })
     .catch(() => {
-      statutScore = "Hors ligne : score gardé, renvoi automatique plus tard";
+      statutScore = messageApresEnvoi("en_attente", URL_ENVOI_SCORES);
       redessiner();
     });
 }

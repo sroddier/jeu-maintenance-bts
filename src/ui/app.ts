@@ -45,13 +45,14 @@ import {
 } from "./niveau2";
 import { ouvrirInventaire } from "./panneau-inventaire";
 import { QUANTITE_MAX, QUANTITE_MIN, bornerQuantite, filtrerChiffres } from "./quantite";
+import { URL_ENVOI_SCORES } from "../online/config";
 import { resultatDepuisPartie } from "../online/depuis-partie";
-import { deposerResultat, renvoyerFile, type ResultatDepot } from "../online/envoi";
-import { dejaEnvoye, mettreEnFile } from "../online/file";
+import { deposerResultat, renvoyerFile } from "../online/envoi";
+import { clientFeuille, messageApresEnvoi, urlEnvoiUtilisable } from "../online/feuille";
+import { dejaEnvoye } from "../online/file";
 import { idPartieCourante, lirePseudo, memoriserPseudo, nouvelIdPartie } from "../online/identite";
 import { CONSIGNE_PRENOM, MESSAGE_PSEUDO, pseudoValide, normaliserPseudo } from "../online/pseudo";
 import { stockageNavigateur } from "../online/stockage";
-import { clientEleve } from "../online/supabase";
 
 const CLE = "jeu-maintenance-bts-niveau1";
 
@@ -89,7 +90,7 @@ export function monter(element: HTMLElement): void {
   brancherDessinNiveau2(() => dessiner());
   dessiner();
   try {
-    void renvoyerFile(clientEleve(), stockageNavigateur())
+    void renvoyerFile(clientFeuille(), stockageNavigateur())
       .then((bilan) => {
         if (bilan.envoyes.length === 0 || partie?.phase !== "termine") return;
         if (dejaEnvoye(stockageNavigateur(), idPartieCourante(stockageNavigateur()))) {
@@ -150,19 +151,11 @@ function suivreEnvoi(): void {
     statutEnvoi = "envoye";
     return;
   }
-  statutEnvoi = "en_cours";
-  let client;
-  try {
-    client = clientEleve();
-  } catch {
-    mettreEnFile(stockage, ligne);
-    statutEnvoi = "en_attente";
-    return;
-  }
-  void deposerResultat(ligne, client, stockage)
+  statutEnvoi = urlEnvoiUtilisable(URL_ENVOI_SCORES) ? "en_cours" : "en_attente";
+  void deposerResultat(ligne, clientFeuille(), stockage)
     .then((statut) => {
       if (idPartieCourante(stockageNavigateur()) !== id) return;
-      statutEnvoi = statutAffiche(statut);
+      statutEnvoi = statut === "envoye" ? "envoye" : statut === "refuse" ? "refuse" : "en_attente";
       dessiner();
     })
     .catch(() => {
@@ -172,18 +165,12 @@ function suivreEnvoi(): void {
     });
 }
 
-function statutAffiche(statut: ResultatDepot): "envoye" | "en_attente" | "refuse" {
-  if (statut === "envoye") return "envoye";
-  if (statut === "refuse") return "refuse";
-  return "en_attente";
-}
-
 function texteStatut(): string {
-  if (statutEnvoi === "envoye") return "Score envoyé au prof";
-  if (statutEnvoi === "en_attente") return "Hors ligne : score gardé, renvoi automatique plus tard";
   if (statutEnvoi === "en_cours") return "Envoi du score…";
   if (statutEnvoi === "pseudo") return MESSAGE_PSEUDO;
-  if (statutEnvoi === "refuse") return "Score non envoyé : la ligne a été refusée.";
+  if (statutEnvoi === "envoye" || statutEnvoi === "en_attente" || statutEnvoi === "refuse") {
+    return messageApresEnvoi(statutEnvoi, URL_ENVOI_SCORES);
+  }
   return "";
 }
 
@@ -505,7 +492,7 @@ function bilanFinal(): string {
       <div class="chiffre"><b>${formatEuros(s.coutGlobal)}</b><span>coût global</span></div>
       <div class="chiffre"><b>${formatEuros(evaluation.reference.coutGlobal)}</b><span>coût de la politique de référence</span></div>
     </div>
-    <p class="muted">Coût direct ${formatEuros(s.coutDirect)}, indirect ${formatEuros(s.coutIndirect)}, possession du stock ${formatEuros(s.possession)}. L'export CSV reste disponible. Le classement envoie ce score ; la note de classe, meilleure de deux tentatives, viendra plus tard.</p>
+    <p class="muted">Coût direct ${formatEuros(s.coutDirect)}, indirect ${formatEuros(s.coutIndirect)}, possession du stock ${formatEuros(s.possession)}. L'export CSV reste disponible. La note garde la meilleure des deux premières tentatives.</p>
     ${texteStatut() ? `<p class="muted statut-envoi" role="status">${esc(texteStatut())}</p>` : ""}
     <div class="actions">
       <button type="button" data-action="export">Exporter le CSV</button>

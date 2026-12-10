@@ -1,3 +1,9 @@
+# Archive — ancien classement Supabase
+
+Ce dossier n'est plus utilisé. Les scores vont dans un Google Sheet. Le mode d'emploi actuel est [docs/google-sheets.md](../../google-sheets.md).
+
+Le texte ci-dessous décrit l'ancien système. Il est conservé pour mémoire. Ne pas le rejouer.
+
 # Classement en ligne
 
 Le jeu envoie le score à la fin de la partie. Le professeur le retrouve sur la page **Espace prof**. La simulation, les corrigés et le calcul du score ne changent pas.

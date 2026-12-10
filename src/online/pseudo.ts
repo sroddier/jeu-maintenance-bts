@@ -1,7 +1,8 @@
 /**
- * Même liste que la contrainte resultats_pseudo_chk de supabase/schema.sql.
- * Le point est autorisé (initiale du nom). Le tiret est en fin de classe
+ * Prénom et initiale du nom, par exemple Karim B.
+ * Le point est autorisé. Le tiret est en fin de classe
  * pour rester un caractère, pas un intervalle.
+ * Les mêmes bornes sont revérifiées dans apps-script/Code.gs.
  */
 export const LETTRES =
   "A-Za-zàâäéèêëïîôùûüÿçœæÀÂÄÉÈÊËÏÎÔÙÛÜŸÇŒÆáíóúñÁÍÓÚÑ";
