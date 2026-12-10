@@ -1,3 +1,6 @@
+-- ARCHIVE. Ce script n'est plus utilisé.
+-- Les scores vont dans un Google Sheet : docs/google-sheets.md.
+--
 -- Classement en ligne — jeu sérieux BTS Maintenance des systèmes.
 --
 -- Ce script est idempotent : on peut le coller et l'exécuter plusieurs fois.

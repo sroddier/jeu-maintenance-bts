@@ -1,20 +1,17 @@
 /**
- * Adresse du projet et clé publique (rôle anon, format « publishable »).
+ * Fichier de configuration des scores.
+ * Mode d'emploi : docs/google-sheets.md
  *
- * Ces deux valeurs sont faites pour voyager dans le navigateur : ce ne sont
- * pas des secrets, et le dépôt les affiche en clair volontairement. Elles ne
- * permettent que ce que les règles du fichier supabase/schema.sql autorisent
- * (un élève ajoute une ligne, il ne peut pas lire les résultats).
- *
- * Aucune clé d'administration du projet ne doit être ajoutée ici, ni dans
- * un autre fichier. La protection vient des règles RLS, pas du silence.
+ * Les deux adresses restent vides tant que le professeur ne les a pas collées.
+ * Le tableur reste privé dans son Drive. L'adresse /exec ajoute une ligne,
+ * elle ne permet pas de lire les scores.
  */
-export const SUPABASE_URL = "https://mbefjocapackbcgsmnyb.supabase.co";
 
-export const SUPABASE_CLE_PUBLIQUE = "sb_publishable_2YkHd1w2a_hNSneci41oXQ_pIZNeSiY";
+/** Ligne à modifier : URL de l'application web, celle qui se termine par /exec. */
+export const URL_ENVOI_SCORES = "";
 
-/** Seul ce compte peut lire et supprimer. Le même e-mail est écrit dans schema.sql. */
-export const EMAIL_PROF = "stephane.roddier@ac-aix-marseille.fr";
+/** Ligne à modifier : URL du tableur, celle de docs.google.com/spreadsheets. */
+export const URL_TABLEUR_SCORES = "";
 
 /** Identique au champ version de package.json. Texte court envoyé avec chaque score. */
 export const VERSION_JEU = "0.1.0";
