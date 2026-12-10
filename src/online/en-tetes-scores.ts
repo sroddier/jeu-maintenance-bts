@@ -30,8 +30,25 @@ export const ENTETES_MEILLEUR_ANCIENS = [
 
 export const COLONNES_BADGES = ["Badges obtenus", "Nombre de badges"] as const;
 
-export const ENTETES_SCORES = [...ENTETES_SCORES_ANCIENS, ...COLONNES_BADGES];
-export const ENTETES_MEILLEUR = [...ENTETES_MEILLEUR_ANCIENS, ...COLONNES_BADGES];
+export const ENTETES_SCORES_BADGES = [...ENTETES_SCORES_ANCIENS, ...COLONNES_BADGES] as const;
+export const ENTETES_MEILLEUR_BADGES = [...ENTETES_MEILLEUR_ANCIENS, ...COLONNES_BADGES] as const;
+
+export const COLONNES_DETAIL = [
+  "Points Ao",
+  "Points coût",
+  "Points TRS",
+  "Points calculs",
+  "Points bons de commande",
+  "Points dépassement",
+  "Points justesse",
+  "Note /20",
+  "TRS %",
+  "Coût global (€)",
+  "Coût de référence (€)",
+] as const;
+
+export const ENTETES_SCORES = [...ENTETES_SCORES_BADGES, ...COLONNES_DETAIL];
+export const ENTETES_MEILLEUR = [...ENTETES_MEILLEUR_BADGES, ...COLONNES_DETAIL];
 
 export type DecisionEnTetes =
   | { action: "ecrire" }
@@ -47,15 +64,17 @@ export type DecisionEnTetes =
 export function comparerEnTetes(
   presents: readonly unknown[],
   attendus: readonly string[],
-  anciens: readonly string[],
+  historiques: readonly (readonly string[])[],
 ): DecisionEnTetes {
   const lus: string[] = [];
   for (const cellule of presents) lus.push(cellule == null ? "" : String(cellule));
   while (lus.length > 0 && lus[lus.length - 1] === "") lus.pop();
   if (lus.length === 0) return { action: "ecrire" };
   if (listesEgales(lus, attendus)) return { action: "ok" };
-  if (listesEgales(lus, anciens)) {
-    return { action: "ajouter", depuis: anciens.length, colonnes: attendus.slice(anciens.length) };
+  for (const ancien of historiques) {
+    if (listesEgales(lus, ancien) && estPrefixe(ancien, attendus)) {
+      return { action: "ajouter", depuis: ancien.length, colonnes: attendus.slice(ancien.length) };
+    }
   }
   return { action: "refuser" };
 }
@@ -72,5 +91,11 @@ export function badgesEnvoiValides(texte: string, nb: number): boolean {
 function listesEgales(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function estPrefixe(court: readonly string[], long: readonly string[]): boolean {
+  if (court.length >= long.length) return false;
+  for (let i = 0; i < court.length; i += 1) if (court[i] !== long[i]) return false;
   return true;
 }

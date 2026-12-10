@@ -2,47 +2,55 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   COLONNES_BADGES,
+  COLONNES_DETAIL,
   ENTETES_MEILLEUR,
   ENTETES_MEILLEUR_ANCIENS,
+  ENTETES_MEILLEUR_BADGES,
   ENTETES_SCORES,
   ENTETES_SCORES_ANCIENS,
+  ENTETES_SCORES_BADGES,
   badgesEnvoiValides,
   comparerEnTetes,
 } from "../src/online/en-tetes-scores";
 
 const script = readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
 
+const HISTO_SCORES = [ENTETES_SCORES_ANCIENS, ENTETES_SCORES_BADGES];
+const HISTO_MEILLEUR = [ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR_BADGES];
+
 describe("en-têtes du tableur", () => {
-  it("ajoute les deux colonnes à la fin, et refuse un titre déplacé", () => {
-    expect(ENTETES_SCORES.slice(-2)).toEqual([...COLONNES_BADGES]);
-    expect(ENTETES_MEILLEUR.slice(-2)).toEqual([...COLONNES_BADGES]);
-    expect(comparerEnTetes([], ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual({ action: "ecrire" });
-    expect(comparerEnTetes(["", ""], ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual({ action: "ecrire" });
-    expect(comparerEnTetes(ENTETES_SCORES, ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual({ action: "ok" });
-    expect(comparerEnTetes([...ENTETES_SCORES, ""], ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual({ action: "ok" });
-    expect(comparerEnTetes(ENTETES_SCORES_ANCIENS, ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual({
+  it("ajoute le détail après les badges, depuis les deux anciens jeux de titres", () => {
+    expect(ENTETES_SCORES.slice(-COLONNES_DETAIL.length)).toEqual([...COLONNES_DETAIL]);
+    expect(ENTETES_SCORES.slice(-COLONNES_DETAIL.length - 2, -COLONNES_DETAIL.length)).toEqual([...COLONNES_BADGES]);
+    expect(ENTETES_MEILLEUR.slice(-COLONNES_DETAIL.length)).toEqual([...COLONNES_DETAIL]);
+    expect(comparerEnTetes([], ENTETES_SCORES, HISTO_SCORES)).toEqual({ action: "ecrire" });
+    expect(comparerEnTetes(ENTETES_SCORES, ENTETES_SCORES, HISTO_SCORES)).toEqual({ action: "ok" });
+    expect(comparerEnTetes(ENTETES_SCORES_ANCIENS, ENTETES_SCORES, HISTO_SCORES)).toEqual({
       action: "ajouter",
       depuis: ENTETES_SCORES_ANCIENS.length,
-      colonnes: [...COLONNES_BADGES],
+      colonnes: [...COLONNES_BADGES, ...COLONNES_DETAIL],
     });
-    expect(comparerEnTetes([...ENTETES_MEILLEUR_ANCIENS, "", ""], ENTETES_MEILLEUR, ENTETES_MEILLEUR_ANCIENS)).toEqual({
+    expect(comparerEnTetes(ENTETES_SCORES_BADGES, ENTETES_SCORES, HISTO_SCORES)).toEqual({
       action: "ajouter",
-      depuis: ENTETES_MEILLEUR_ANCIENS.length,
-      colonnes: [...COLONNES_BADGES],
+      depuis: ENTETES_SCORES_BADGES.length,
+      colonnes: [...COLONNES_DETAIL],
     });
+    expect(comparerEnTetes([...ENTETES_MEILLEUR_BADGES, ""], ENTETES_MEILLEUR, HISTO_MEILLEUR)).toEqual({
+      action: "ajouter",
+      depuis: ENTETES_MEILLEUR_BADGES.length,
+      colonnes: [...COLONNES_DETAIL],
+    });
+    expect(comparerEnTetes(ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR, HISTO_MEILLEUR).action).toBe("ajouter");
     const melange: string[] = [...ENTETES_SCORES_ANCIENS];
     melange.splice(2, 0, "Badges obtenus");
-    expect(comparerEnTetes(melange, ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual({ action: "refuser" });
-    expect(comparerEnTetes([...ENTETES_SCORES_ANCIENS, "Autre"], ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual({
-      action: "refuser",
-    });
+    expect(comparerEnTetes(melange, ENTETES_SCORES, HISTO_SCORES)).toEqual({ action: "refuser" });
   });
 
   it("reprend la même comparaison dans Code.gs", () => {
-    const comparer = extraire("comparerEnTetes", ["listesEgales"]) as (
+    const comparer = extraire("comparerEnTetes", ["listesEgales", "estPrefixe"]) as (
       presents: readonly unknown[],
       attendus: readonly string[],
-      anciens: readonly string[],
+      historiques: readonly (readonly string[])[],
     ) => ReturnType<typeof comparerEnTetes>;
     const cas = [
       [],
@@ -50,13 +58,18 @@ describe("en-têtes du tableur", () => {
       [...ENTETES_SCORES],
       [...ENTETES_SCORES, ""],
       [...ENTETES_SCORES_ANCIENS],
-      [...ENTETES_SCORES_ANCIENS, "", ""],
+      [...ENTETES_SCORES_BADGES],
+      [...ENTETES_SCORES_BADGES, "", ""],
       [...ENTETES_MEILLEUR_ANCIENS],
+      [...ENTETES_MEILLEUR_BADGES],
       [...ENTETES_SCORES_ANCIENS, "Badges obtenus"],
     ];
     for (const presents of cas) {
-      expect(comparer(presents, ENTETES_SCORES, ENTETES_SCORES_ANCIENS)).toEqual(
-        comparerEnTetes(presents, ENTETES_SCORES, ENTETES_SCORES_ANCIENS),
+      expect(comparer(presents, ENTETES_SCORES, HISTO_SCORES)).toEqual(
+        comparerEnTetes(presents, ENTETES_SCORES, HISTO_SCORES),
+      );
+      expect(comparer(presents, ENTETES_MEILLEUR, HISTO_MEILLEUR)).toEqual(
+        comparerEnTetes(presents, ENTETES_MEILLEUR, HISTO_MEILLEUR),
       );
     }
     expect(script).toContain("feuille.getRange(1, decision.depuis + 1, 1, decision.colonnes.length).setValues([decision.colonnes])");

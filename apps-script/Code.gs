@@ -40,9 +40,21 @@ var ENTETES_SCORES = [
   "Identifiant",
   "Badges obtenus",
   "Nombre de badges",
+  "Points Ao",
+  "Points coût",
+  "Points TRS",
+  "Points calculs",
+  "Points bons de commande",
+  "Points dépassement",
+  "Points justesse",
+  "Note /20",
+  "TRS %",
+  "Coût global (€)",
+  "Coût de référence (€)",
 ];
 
-var ENTETES_SCORES_ANCIENS = ENTETES_SCORES.slice(0, ENTETES_SCORES.length - 2);
+var ENTETES_SCORES_ANCIENS = ENTETES_SCORES.slice(0, 11);
+var ENTETES_SCORES_BADGES = ENTETES_SCORES.slice(0, 13);
 
 var ENTETES_MEILLEUR = [
   "Prénom",
@@ -59,9 +71,21 @@ var ENTETES_MEILLEUR = [
   "Tentatives reçues",
   "Badges obtenus",
   "Nombre de badges",
+  "Points Ao",
+  "Points coût",
+  "Points TRS",
+  "Points calculs",
+  "Points bons de commande",
+  "Points dépassement",
+  "Points justesse",
+  "Note /20",
+  "TRS %",
+  "Coût global (€)",
+  "Coût de référence (€)",
 ];
 
-var ENTETES_MEILLEUR_ANCIENS = ENTETES_MEILLEUR.slice(0, ENTETES_MEILLEUR.length - 2);
+var ENTETES_MEILLEUR_ANCIENS = ENTETES_MEILLEUR.slice(0, 12);
+var ENTETES_MEILLEUR_BADGES = ENTETES_MEILLEUR.slice(0, 14);
 
 var LETTRES = "A-Za-zàâäéèêëïîôùûüÿçœæÀÂÄÉÈÊËÏÎÔÙÛÜŸÇŒÆáíóúñÁÍÓÚÑ";
 var PSEUDO_OK = new RegExp("^[0-9" + LETTRES + " _.\\-]+$");
@@ -93,6 +117,17 @@ function doPost(e) {
         ligne.id,
         ligne.badges,
         ligne.nb,
+        ligne.pointsAo,
+        ligne.pointsCout,
+        ligne.pointsTrs,
+        ligne.pointsCalculs,
+        ligne.pointsBons,
+        ligne.pointsDepassement,
+        ligne.pointsJustesse,
+        ligne.note20,
+        ligne.trsPct,
+        ligne.coutGlobal,
+        ligne.coutReference,
       ]);
     }
     ecrireMeilleurScore(scores);
@@ -157,6 +192,8 @@ function validerLigne(data) {
   if (typeof data.version_jeu !== "string" || !VERSION_OK.test(data.version_jeu)) return null;
   var badges = validerBadges(data);
   if (!badges) return null;
+  var detail = validerDetail(data);
+  if (!detail) return null;
   return {
     id: data.id,
     pseudo: data.pseudo,
@@ -169,7 +206,48 @@ function validerLigne(data) {
     version: data.version_jeu,
     badges: badges.badges,
     nb: badges.nb,
+    pointsAo: detail.pointsAo,
+    pointsCout: detail.pointsCout,
+    pointsTrs: detail.pointsTrs,
+    pointsCalculs: detail.pointsCalculs,
+    pointsBons: detail.pointsBons,
+    pointsDepassement: detail.pointsDepassement,
+    pointsJustesse: detail.pointsJustesse,
+    note20: detail.note20,
+    trsPct: detail.trsPct,
+    coutGlobal: detail.coutGlobal,
+    coutReference: detail.coutReference,
   };
+}
+
+/** Champ absent ou null : cellule vide. Un nombre hors barème refuse la ligne. */
+function validerDetail(data) {
+  var bornes = [
+    ["points_ao", 100],
+    ["points_cout", 100],
+    ["points_trs", 100],
+    ["points_calculs", 100],
+    ["points_bons", 100],
+    ["points_depassement", 100],
+    ["points_justesse", 100],
+    ["note_sur_20", 20],
+    ["trs_pct", 100],
+    ["cout_global", 1e12],
+    ["cout_reference", 1e12],
+  ];
+  var sortie = {};
+  var noms = ["pointsAo", "pointsCout", "pointsTrs", "pointsCalculs", "pointsBons", "pointsDepassement", "pointsJustesse", "note20", "trsPct", "coutGlobal", "coutReference"];
+  for (var i = 0; i < bornes.length; i++) {
+    var cle = bornes[i][0];
+    if (!Object.prototype.hasOwnProperty.call(data, cle) || data[cle] === null) {
+      sortie[noms[i]] = "";
+      continue;
+    }
+    var n = data[cle];
+    if (typeof n !== "number" || !isFinite(n) || n < -1e-6 || n > bornes[i][1] + 1e-6) return null;
+    sortie[noms[i]] = n < 0 ? 0 : n;
+  }
+  return sortie;
 }
 
 /** Absents tous les deux : ancien envoi, cellules vides. Présents : codes « F1, F2 » et un entier 0 à 8. */
@@ -233,18 +311,18 @@ function preparerClasseur() {
 }
 
 function assurerScores() {
-  var feuille = assurerOnglet("Scores", ENTETES_SCORES, ENTETES_SCORES_ANCIENS, true);
+  var feuille = assurerOnglet("Scores", ENTETES_SCORES, [ENTETES_SCORES_ANCIENS, ENTETES_SCORES_BADGES], true);
   feuille.getRange("A:A").setNumberFormat("dd/MM/yyyy HH:mm:ss");
   return feuille;
 }
 
 function assurerMeilleur() {
-  var feuille = assurerOnglet("Meilleur score", ENTETES_MEILLEUR, ENTETES_MEILLEUR_ANCIENS, false);
+  var feuille = assurerOnglet("Meilleur score", ENTETES_MEILLEUR, [ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR_BADGES], false);
   feuille.getRange("G:G").setNumberFormat("dd/MM/yyyy HH:mm:ss");
   return feuille;
 }
 
-function assurerOnglet(nom, enTetes, anciens, peutRenommerLaFeuilleVide) {
+function assurerOnglet(nom, enTetes, historiques, peutRenommerLaFeuilleVide) {
   var classeur = preparerClasseur();
   var feuille = classeur.getSheetByName(nom);
   if (!feuille) {
@@ -258,7 +336,7 @@ function assurerOnglet(nom, enTetes, anciens, peutRenommerLaFeuilleVide) {
   }
   var largeur = Math.max(feuille.getLastColumn(), enTetes.length, 1);
   var premiere = feuille.getRange(1, 1, 1, largeur).getValues()[0];
-  var decision = comparerEnTetes(premiere, enTetes, anciens);
+  var decision = comparerEnTetes(premiere, enTetes, historiques);
   if (decision.action === "ecrire") {
     feuille.getRange(1, 1, 1, enTetes.length).setValues([enTetes]);
     feuille.setFrozenRows(1);
@@ -275,17 +353,26 @@ function assurerOnglet(nom, enTetes, anciens, peutRenommerLaFeuilleVide) {
 }
 
 /** Première ligne vide, déjà à jour, anciens titres à compléter, ou refus. Ne touche pas aux lignes de données. */
-function comparerEnTetes(presents, attendus, anciens) {
+function comparerEnTetes(presents, attendus, historiques) {
   var lus = [];
   var i;
   for (i = 0; i < presents.length; i++) lus.push(presents[i] == null ? "" : String(presents[i]));
   while (lus.length > 0 && lus[lus.length - 1] === "") lus.pop();
   if (lus.length === 0) return { action: "ecrire" };
   if (listesEgales(lus, attendus)) return { action: "ok" };
-  if (listesEgales(lus, anciens)) {
-    return { action: "ajouter", depuis: anciens.length, colonnes: attendus.slice(anciens.length) };
+  for (i = 0; i < historiques.length; i++) {
+    var ancien = historiques[i];
+    if (listesEgales(lus, ancien) && estPrefixe(ancien, attendus)) {
+      return { action: "ajouter", depuis: ancien.length, colonnes: attendus.slice(ancien.length) };
+    }
   }
   return { action: "refuser" };
+}
+
+function estPrefixe(court, long) {
+  if (court.length >= long.length) return false;
+  for (var i = 0; i < court.length; i++) if (court[i] !== long[i]) return false;
+  return true;
 }
 
 function listesEgales(a, b) {
@@ -343,6 +430,17 @@ function ecrireMeilleurScore(scores) {
       note.recues,
       note.badges,
       note.nb,
+      note.pointsAo,
+      note.pointsCout,
+      note.pointsTrs,
+      note.pointsCalculs,
+      note.pointsBons,
+      note.pointsDepassement,
+      note.pointsJustesse,
+      note.note20,
+      note.trsPct,
+      note.coutGlobal,
+      note.coutReference,
     ]);
   }
   meilleur.getRange(2, 1, notes.length, ENTETES_MEILLEUR.length).setValues(table);
@@ -369,9 +467,25 @@ function lireLignesScores(feuille) {
       id: String(row[10] || ""),
       badges: row.length > 11 && row[11] !== "" && row[11] != null ? String(row[11]) : "",
       nb: row.length > 12 && row[12] !== "" && row[12] != null ? Number(row[12]) : "",
+      pointsAo: celluleDetail(row, 13),
+      pointsCout: celluleDetail(row, 14),
+      pointsTrs: celluleDetail(row, 15),
+      pointsCalculs: celluleDetail(row, 16),
+      pointsBons: celluleDetail(row, 17),
+      pointsDepassement: celluleDetail(row, 18),
+      pointsJustesse: celluleDetail(row, 19),
+      note20: celluleDetail(row, 20),
+      trsPct: celluleDetail(row, 21),
+      coutGlobal: celluleDetail(row, 22),
+      coutReference: celluleDetail(row, 23),
     });
   }
   return lignes;
+}
+
+function celluleDetail(row, index) {
+  if (row.length <= index || row[index] === "" || row[index] == null) return "";
+  return row[index];
 }
 
 function calculerNotes(lignes) {
@@ -416,6 +530,17 @@ function calculerNotes(lignes) {
       recues: liste.length,
       badges: meilleure.badges,
       nb: meilleure.nb,
+      pointsAo: meilleure.pointsAo,
+      pointsCout: meilleure.pointsCout,
+      pointsTrs: meilleure.pointsTrs,
+      pointsCalculs: meilleure.pointsCalculs,
+      pointsBons: meilleure.pointsBons,
+      pointsDepassement: meilleure.pointsDepassement,
+      pointsJustesse: meilleure.pointsJustesse,
+      note20: meilleure.note20,
+      trsPct: meilleure.trsPct,
+      coutGlobal: meilleure.coutGlobal,
+      coutReference: meilleure.coutReference,
     });
   }
   notes.sort(function (a, b) {
