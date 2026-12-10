@@ -65,7 +65,7 @@ export function pointsCout(coutJoueur: number, coutReference: number): number {
 }
 
 export function pointsJustesse(questions: readonly QuestionScore[]): number {
-  if (questions.length === 0) return POIDS_NIVEAU_1.justesse;
+  if (questions.length === 0) return 0;
   const credit = questions.reduce((s, q) => s + q.credit, 0);
   return POIDS_NIVEAU_1.justesse * (credit / questions.length);
 }
@@ -76,7 +76,7 @@ export function creditChamp(champ: { resolu: boolean; correctionAffichee: boolea
 }
 
 export function ratioJustesse(questions: readonly QuestionScore[]): number {
-  if (questions.length === 0) return 1;
+  if (questions.length === 0) return 0;
   return questions.reduce((s, q) => s + q.credit, 0) / questions.length;
 }
 

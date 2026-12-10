@@ -39,6 +39,8 @@ describe("message envoyé", () => {
       etoiles: 2,
       pct_calculs_justes: 70,
       version_jeu: VERSION_JEU,
+      badges_obtenus: "",
+      nb_badges: 0,
     });
     expect(corps).not.toContain("created_at");
     expect(corps).not.toContain("tentative");
@@ -215,6 +217,8 @@ describe("configuration et script", () => {
       "Graine",
       "% calculs justes",
       "Identifiant",
+      "Badges obtenus",
+      "Nombre de badges",
     ]) {
       const ici = enTetes.indexOf(`"${nom}"`);
       expect(ici).toBeGreaterThan(position);
@@ -248,6 +252,8 @@ function exemple(id: string): LigneResultat {
     etoiles: 2,
     pctCalculsJustes: 70,
     versionJeu: VERSION_JEU,
+    badgesObtenus: "",
+    nbBadges: 0,
   };
 }
 

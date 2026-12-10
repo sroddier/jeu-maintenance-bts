@@ -122,24 +122,27 @@ Quand le fichier est enregistré et que le site est republié, les parties suiva
 
 Onglet **Scores**, toutes les tentatives, dans cet ordre :
 
-Date, Prénom, Niveau, Version du jeu, Tentative, Score, Étoiles, Ao, Graine, % calculs justes, Identifiant.
+Date, Prénom, Niveau, Version du jeu, Tentative, Score, Étoiles, Ao, Graine, % calculs justes, Identifiant, Badges obtenus, Nombre de badges.
 
 La date est l'heure d'arrivée, à Paris. La colonne Tentative est numérotée par le script : 1, puis 2, puis 3, pour le même prénom et le même niveau. Le jeu n'envoie pas de classe : il n'y a pas de colonne Groupe.
 
 Onglet **Meilleur score**, une ligne par élève et par niveau : la note. Colonnes :
 
-Prénom, Niveau, Score, Tentative retenue, Étoiles, Ao, Date, Graine, % calculs justes, Version du jeu, Identifiant, Tentatives reçues.
+Prénom, Niveau, Score, Tentative retenue, Étoiles, Ao, Date, Graine, % calculs justes, Version du jeu, Identifiant, Tentatives reçues, Badges obtenus, Nombre de badges.
+
+« Badges obtenus » est une liste comme `F1, F2, F4`, vide au niveau 1. « Nombre de badges » va de 0 à 8. Un envoi ancien, sans ces deux champs, reste accepté : les cellules restent vides. Si l'onglet a encore les anciens titres, le script ajoute les deux colonnes à la fin sans effacer les lignes déjà là.
 
 Si tu effaces des lignes à la main dans **Scores**, les numéros de tentative déjà écrits ne changent pas. La note regarde toujours les tentatives 1 et 2. Pour remettre l'onglet **Meilleur score** d'accord avec ce qui reste : **Extensions** > **Apps Script**, en haut choisis la fonction `recalculerMeilleurScore`, puis **Exécuter**.
 
 ## Si tu modifies le script plus tard
 
-1. **Déployer** > **Gérer les déploiements**.
-2. Clique sur le crayon.
-3. Version : **Nouvelle version**.
-4. **Déployer**.
+1. Ouvre **Extensions** > **Apps Script** et recopie tout le fichier `apps-script/Code.gs` à la place de l'ancien.
+2. **Déployer** > **Gérer les déploiements**.
+3. Clique sur le crayon.
+4. Version : **Nouvelle version**.
+5. **Déployer**.
 
-L'adresse `/exec` ne change pas. Tu n'as pas à retoucher `src/online/config.ts`.
+L'adresse `/exec` ne change pas. Tu n'as pas à retoucher `src/online/config.ts`. Ne crée pas un nouveau déploiement.
 
 ## Si quelque chose bloque
 

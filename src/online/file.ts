@@ -70,6 +70,8 @@ function normaliserLigne(valeur: unknown): LigneResultat | null {
     etoiles: Number(ligne.etoiles),
     pctCalculsJustes: Number(ligne.pctCalculsJustes),
     versionJeu: String(ligne.versionJeu ?? ""),
+    badgesObtenus: typeof ligne.badgesObtenus === "string" ? ligne.badgesObtenus : "",
+    nbBadges: Number.isInteger(ligne.nbBadges) ? Number(ligne.nbBadges) : 0,
   };
   return ligneValide(candidat) ? candidat : null;
 }

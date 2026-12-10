@@ -1,4 +1,5 @@
 import { VERSION_JEU } from "./config";
+import { badgesEnvoiValides } from "./en-tetes-scores";
 import { normaliserPseudo, pseudoValide } from "./pseudo";
 
 /** Ce que le jeu connaît à la fin de la partie. Le module ne recalcule rien. */
@@ -12,6 +13,10 @@ export interface LigneResultat {
   etoiles: number;
   pctCalculsJustes: number;
   versionJeu: string;
+  /** Codes F1 à F8 séparés par « , ». Vide au niveau 1. */
+  badgesObtenus: string;
+  /** 0 à 8. 0 au niveau 1. */
+  nbBadges: number;
 }
 
 /** Colonnes envoyées. created_at reste vide : le serveur met l'heure. */
@@ -25,6 +30,8 @@ export interface LigneSql {
   etoiles: number;
   pct_calculs_justes: number;
   version_jeu: string;
+  badges_obtenus: string;
+  nb_badges: number;
 }
 
 const UUID =
@@ -41,6 +48,8 @@ export function ligneSql(ligne: LigneResultat): LigneSql {
     etoiles: ligne.etoiles,
     pct_calculs_justes: ligne.pctCalculsJustes,
     version_jeu: ligne.versionJeu,
+    badges_obtenus: ligne.badgesObtenus,
+    nb_badges: ligne.nbBadges,
   };
 }
 
@@ -59,7 +68,8 @@ export function ligneValide(ligne: LigneResultat): boolean {
     ligne.etoiles >= 0 &&
     ligne.etoiles <= 3 &&
     dansBorne(ligne.pctCalculsJustes) &&
-    /^[0-9A-Za-z.+_-]{1,32}$/.test(ligne.versionJeu)
+    /^[0-9A-Za-z.+_-]{1,32}$/.test(ligne.versionJeu) &&
+    badgesEnvoiValides(ligne.badgesObtenus, ligne.nbBadges)
   );
 }
 

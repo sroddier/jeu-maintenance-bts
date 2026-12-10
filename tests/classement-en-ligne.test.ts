@@ -59,9 +59,11 @@ describe("ligne envoyée", () => {
       etoiles: evaluation.score.etoiles,
       pct_calculs_justes: evaluation.score.justesseRatio * 100,
       version_jeu: VERSION_JEU,
+      badges_obtenus: "",
+      nb_badges: 0,
     });
     expect(Object.keys(ligneSql(ligne!)).sort()).toEqual(
-      ["ao", "etoiles", "id", "niveau", "pct_calculs_justes", "pseudo", "score", "seed", "version_jeu"].sort(),
+      ["ao", "badges_obtenus", "etoiles", "id", "nb_badges", "niveau", "pct_calculs_justes", "pseudo", "score", "seed", "version_jeu"].sort(),
     );
   });
 
@@ -158,6 +160,8 @@ function exemple(id: string): LigneResultat {
     etoiles: 2,
     pctCalculsJustes: 70,
     versionJeu: VERSION_JEU,
+    badgesObtenus: "",
+    nbBadges: 0,
   };
 }
 

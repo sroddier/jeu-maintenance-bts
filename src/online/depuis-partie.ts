@@ -24,6 +24,8 @@ export function resultatDepuisPartie(partie: Partie, id: string): LigneResultat 
     etoiles: score.etoiles,
     pctCalculsJustes: pct,
     versionJeu: versionCourante(),
+    badgesObtenus: "",
+    nbBadges: 0,
   };
   return ligneValide(ligne) ? ligne : null;
 }
