@@ -123,6 +123,13 @@ describe("formules sur les exemples de l'expert", () => {
     expect(evaluerSaisieFormation(cadence, "14000").ok).toBe(false);
     expect(evaluerSaisieFormation(saisieFormation("F1", "machine"), "b").ok).toBe(true);
     expect(evaluerSaisieFormation(saisieFormation("F1", "machine"), "A").ok).toBe(false);
+    const piege = evaluerSaisieFormation(saisieFormation("F1", "machine"), "E");
+    expect(piege.ok).toBe(false);
+    expect(piege.indice).toMatch(/machine E/);
+    expect(evaluerSaisieFormation(cadence, "9800").ok).toBe(false);
+    expect(evaluerSaisieFormation(cadence, "9800").indice).toMatch(/9 800/);
+    expect(evaluerSaisieFormation(saisieFormation("F1", "semaine"), "784000").indice).toMatch(/784 000/);
+    expect(EXEMPLES_EXPERT.exerciceF7.cadenceBh).toBe(10000);
   });
 
   it("F2, MTBF = (Tr − ΣTA) / N", () => {
@@ -162,13 +169,22 @@ describe("formules sur les exemples de l'expert", () => {
     const exact = calculerAi(112.5, 2);
     expect(exact).toBeCloseTo(98.2533, 4);
     const saisie = saisieFormation("F4", "ai");
-    expect(saisie.attendu).toBeCloseTo(exact, 10);
-    expect(saisie.tolerance).toBe(0.1);
+    expect(saisie.attendu).toBeCloseTo(98.2533, 6);
+    expect(saisie.bornes).toEqual({ min: 98.1533, max: 98.3533 });
+    expect(exact).toBeGreaterThan(98.1533);
+    expect(exact).toBeLessThan(98.3533);
     expect(evaluerSaisieFormation(saisie, "98,25").ok).toBe(true);
     expect(evaluerSaisieFormation(saisie, "98,2").ok).toBe(true);
     expect(evaluerSaisieFormation(saisie, "98,3").ok).toBe(true);
+    expect(evaluerSaisieFormation(saisie, "98,1533").ok).toBe(true);
+    expect(evaluerSaisieFormation(saisie, "98,3533").ok).toBe(true);
+    expect(evaluerSaisieFormation(saisie, "98,1532").ok).toBe(false);
+    expect(evaluerSaisieFormation(saisie, "98,3534").ok).toBe(false);
     expect(evaluerSaisieFormation(saisie, "98,1").ok).toBe(false);
-    expect(evaluerSaisieFormation(saisie, "93,75").ok).toBe(false);
+    const cible = evaluerSaisieFormation(saisie, "93,75");
+    expect(cible.ok).toBe(false);
+    expect(cible.indice).toMatch(/MDT/);
+    expect(cible.indice).toMatch(/à la place du MTTR/);
   });
 
   it("F5, Ao = (Tr − ΣTA) / Tr, et le contrôle par le MDT", () => {

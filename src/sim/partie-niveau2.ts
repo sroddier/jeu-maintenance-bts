@@ -28,6 +28,18 @@ import {
 } from "./niveau2-regles";
 import { ORDRE_QUETE_MODE, queteParId, queteReussie } from "./quetes";
 import { graineDepuisTexte, suivant } from "./prng";
+import {
+  appliquerBadgesAuxChamps,
+  champsPourJustesse,
+  estIdFormation,
+  etatFormationsInitial,
+  formationParId,
+  noterFormationProposee,
+  obtenirBadge,
+  reporterFormation,
+  type EtatFormations,
+  type IdFormation,
+} from "./formations-n2";
 import { ChampCalcul, creditCalcul, evaluerCalcul, nouveauChampCalcul, type ContexteCalcul } from "./saisie-niveau2";
 import type { EvenementSpecial, ModeDefaillance } from "./types";
 import {
@@ -158,7 +170,8 @@ export type DecisionN2 =
   | { type: "lire" }
   | { type: "intervention"; choix: ChoixN2 }
   | { type: "saisie"; valeurs: Record<string, string> }
-  | { type: "tour-suivant" };
+  | { type: "tour-suivant" }
+  | { type: "formation"; id: IdFormation; issue: "badge" | "reportee" };
 
 export interface PartieN2 {
   version: 1;
@@ -211,6 +224,8 @@ export interface PartieN2 {
   notesBon: QuestionNote[];
   notesDepassement: QuestionNote[];
   journal: DecisionN2[];
+  /** Badges, reports et formations déjà ouvertes dans le tour. Remis à zéro à chaque partie. */
+  formations: EtatFormations;
   erreur: string | null;
 }
 
@@ -277,6 +292,7 @@ export function demarrerNiveau2(seedLabel: string, pseudo: string): PartieN2 {
     notesBon: [],
     notesDepassement: [],
     journal: [],
+    formations: etatFormationsInitial(),
     erreur: null,
   };
 }
@@ -299,6 +315,8 @@ export function appliquerNiveau2(partie: PartieN2, decision: DecisionN2, journal
       return appliquerSaisie(p, decision, journaliser);
     case "tour-suivant":
       return appliquerTourSuivant(p, decision, journaliser);
+    case "formation":
+      return appliquerFormation(p, decision, journaliser);
     default:
       p.erreur = "Décision inconnue.";
       return p;
@@ -351,7 +369,7 @@ export function photoPartie(p: PartieN2, tr = p.tour * heuresParSemaine()): Phot
 export function evaluerNiveau2(p: PartieN2): { photo: PhotoLigne; coutGlobal: number; coutReference: number; score: ScoreNiveau2 } {
   const photo = photoPartie(p, NIVEAU_2.nbTours * heuresParSemaine());
   const reference = jouerNiveau2(p.seedLabel, politiqueReferenceN2);
-  const calculs = p.bilansClos.flatMap((bilan) => bilan.champs.map((champ) => ({ credit: creditCalcul(champ) })));
+  const calculs = p.bilansClos.flatMap((bilan) => champsPourJustesse(bilan.champs).map((champ) => ({ credit: creditCalcul(champ) })));
   const coutGlobal = coutGlobalNote(p);
   const coutReference = coutGlobalNote(reference);
   const score = calculerScoreNiveau2({
@@ -789,6 +807,26 @@ function appliquerSaisie(p: PartieN2, decision: Extract<DecisionN2, { type: "sai
   return p;
 }
 
+function appliquerFormation(p: PartieN2, decision: Extract<DecisionN2, { type: "formation" }>, journaliser: boolean): PartieN2 {
+  if (!estIdFormation(decision.id) || (decision.issue !== "badge" && decision.issue !== "reportee")) {
+    p.erreur = "Formation inconnue.";
+    return p;
+  }
+  const formation = formationParId(decision.id);
+  p.formations =
+    decision.issue === "badge"
+      ? noterFormationProposee(obtenirBadge(p.formations, decision.id), decision.id, p.tour)
+      : noterFormationProposee(reporterFormation(p.formations, decision.id), decision.id, p.tour);
+  if (p.bilan) p.bilan = { ...p.bilan, champs: appliquerBadgesAuxChamps(p.bilan.champs, p.formations.badges) };
+  if (journaliser) p.journal.push(structuredClone(decision));
+  const texte =
+    decision.issue === "badge"
+      ? `Formation ${formation.id} terminée : badge ${formation.badge}.`
+      : `Formation ${formation.id} reportée au prochain bilan.`;
+  p.recit.push({ tour: p.tour, heure: p.heure, texte });
+  return p;
+}
+
 function appliquerTourSuivant(p: PartieN2, decision: DecisionN2, journaliser: boolean): PartieN2 {
   if (p.phase !== "bilan" || !p.bilan) {
     p.erreur = "Termine le bilan avant de continuer.";
@@ -1199,7 +1237,30 @@ export function champsPhoto(photo: PhotoLigne): ChampCalcul[] {
 function creerBilan(p: PartieN2): BilanN2 {
   const tr = p.tour * heuresParSemaine();
   const photo = photoLigne(p.evenements, tr);
-  return { tour: p.tour, tr, photo, champs: champsPhoto(photo) };
+  return { tour: p.tour, tr, photo, champs: appliquerBadgesAuxChamps(champsPhoto(photo), p.formations.badges) };
+}
+
+/** Une sauvegarde d'avant les badges reste lisible. Les badges déjà écrits sont conservés. */
+export function restaurerPartieN2(lu: PartieN2): PartieN2 {
+  const formations = formationsValides(lu.formations)
+    ? { ...lu.formations, tourSuivi: typeof lu.formations.tourSuivi === "number" ? lu.formations.tourSuivi : 0 }
+    : etatFormationsInitial();
+  const p: PartieN2 = { ...lu, formations };
+  if (p.bilan) p.bilan = { ...p.bilan, champs: appliquerBadgesAuxChamps(p.bilan.champs.map(champCharge), formations.badges) };
+  p.bilansClos = (p.bilansClos ?? []).map((bilan) => ({
+    ...bilan,
+    champs: bilan.champs.map(champCharge),
+  }));
+  return p;
+}
+
+function champCharge(champ: ChampCalcul): ChampCalcul {
+  return { ...champ, rempliParLeJeu: champ.rempliParLeJeu === true };
+}
+
+function formationsValides(etat: EtatFormations | undefined): etat is EtatFormations {
+  if (!etat || !Array.isArray(etat.badges) || !Array.isArray(etat.reportees) || !Array.isArray(etat.proposeesCeTour)) return false;
+  return [...etat.badges, ...etat.reportees, ...etat.proposeesCeTour].every((id) => estIdFormation(id));
 }
 
 export function contexteIndicateur(photo: PhotoLigne, id: string, attendu: number): ContexteCalcul {

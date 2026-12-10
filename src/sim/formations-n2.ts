@@ -1,5 +1,6 @@
 import { formatEuros, formatHeures, formatNombre, formatPourcent } from "./format";
 import { parserNombre } from "./saisie";
+import type { ChampCalcul } from "./saisie-niveau2";
 
 /**
  * Formations et badges du niveau 2.
@@ -34,6 +35,10 @@ export interface SaisieFormation {
   erreurType: string;
   /** Réponse affichée à la deuxième erreur. */
   correction: string;
+  /** Intervalle fermé. S'il est présent, il remplace attendu ± tolérance. */
+  bornes?: { min: number; max: number };
+  /** Valeur fausse reconnue, avec son message. */
+  pieges?: readonly { valeur: number | string; message: string }[];
 }
 
 export interface ExempleFormation {
@@ -348,7 +353,6 @@ const goulotExercice = repererGoulot(EXERCICE_F1);
 const mtbfExercice = calculerMtbf(240, TA_EXERCICE_F2);
 const mttrExercice = calculerMttr(REP_EXERCICE_F3);
 const mdtExercice = calculerMdt(TA_EXERCICE_F2);
-const aiExercice = calculerAi(mtbfExercice.mtbf, mttrExercice);
 const aoExercice = calculerAo(240, mtbfExercice.sommeTA);
 const aLigneExercice = calculerALigne(80, TA_EXERCICE_F6);
 const trsExercice = calculerTrs(EXERCICE_F7);
@@ -369,7 +373,7 @@ export const FORMATIONS_N2: readonly FormationN2[] = [
     approfondissement: false,
     formule: "Sur une ligne en série, le goulot est la machine qui a la plus faible cadence nominale (b/h).",
     termes: "La capacité de la ligne est la cadence du goulot. Sur une semaine : cadence du goulot × 80 h.",
-    piege: "La machine la plus rapide ne tire pas la ligne. C'est la plus lente qui la limite.",
+    piege: "Le piège de l'exercice est la machine E, à 9 800 b/h : elle est proche, mais le goulot est la plus faible cadence.",
     exemple: {
       donnees: "Ligne fictive. A : 9 000 b/h. B : 7 500 b/h. C : 8 200 b/h. D : 12 000 b/h.",
       etapes: [
@@ -388,15 +392,16 @@ export const FORMATIONS_N2: readonly FormationN2[] = [
           libelle: "Machine goulot",
           attendu: goulotExercice.nom,
           tolerance: 0,
-          erreurType: "Le goulot est la machine la plus lente, pas la plus rapide (14 000 b/h).",
+          erreurType: "Erreur type : la machine E. À 9 800 b/h, elle est proche, mais le goulot est B, la plus faible cadence.",
           correction: "Le goulot est la machine B.",
+          pieges: [{ valeur: "E", message: "Erreur type : la machine E. À 9 800 b/h, elle est proche, mais le goulot est B, la plus faible cadence." }],
         },
         saisieNombre(
           "cadence",
           "Cadence du goulot (b/h)",
           goulotExercice.cadenceBh,
           1,
-          "Erreur type : 14 000 b/h, la machine la plus rapide. Le goulot est la plus faible cadence.",
+          "Erreur type : 9 800 b/h, la machine E. Le goulot est la plus faible cadence, 9 600 b/h.",
           `Cadence du goulot = ${formatNombre(goulotExercice.cadenceBh, 0)} b/h.`,
         ),
         saisieNombre(
@@ -404,7 +409,7 @@ export const FORMATIONS_N2: readonly FormationN2[] = [
           "Capacité sur 80 h (bouteilles)",
           goulotExercice.parSemaine,
           1,
-          "La semaine, c'est la cadence du goulot × 80 h, pas celle de la machine la plus rapide.",
+          "Erreur type : 9 800 × 80 = 784 000, la semaine de la machine E. La capacité est celle du goulot, 9 600 × 80.",
           `Capacité = ${formatNombre(goulotExercice.parSemaine, 0)} bouteilles par semaine.`,
         ),
       ],
@@ -513,16 +518,26 @@ export const FORMATIONS_N2: readonly FormationN2[] = [
     },
     exercice: {
       enonce: "MTBF = 112,5 h. MTTR = 2 h. La valeur exacte est 98,2533 %.",
-      consigne: "Ai en %. Tolérance : ±0,1 point. 98,2 % et 98,3 % sont acceptés.",
+      consigne: "Ai en %. Intervalle accepté : 98,1533 % à 98,3533 %. 98,2 % et 98,3 % passent.",
       saisies: [
-        saisieNombre(
-          "ai",
-          "Ai (%)",
-          aiExercice,
-          0.1,
-          "Erreur type : avec le MDT, on trouve 93,75 %. C'est l'Ao, pas l'Ai.",
-          `Ai = ${formatPourcent(98.25)} (valeur exacte ${formatNombre(aiExercice, 4)} %).`,
-        ),
+        {
+          ...saisieNombre(
+            "ai",
+            "Ai (%)",
+            98.2533,
+            0.1,
+            "L'Ai se calcule avec le MTTR, pas avec le MDT. Ai = MTBF / (MTBF + MTTR).",
+            "Ai = 98,25 % (valeur exacte 98,2533 %). L'intervalle accepté va de 98,1533 % à 98,3533 %.",
+          ),
+          bornes: { min: 98.1533, max: 98.3533 },
+          pieges: [
+            {
+              valeur: 93.75,
+              message:
+                "Tu as pris le MDT à la place du MTTR. Avec le MDT, on trouve 93,75 % : c'est l'Ao, pas l'Ai.",
+            },
+          ],
+        },
       ],
     },
   },
@@ -709,7 +724,7 @@ export function saisieFormation(id: IdFormation, saisieId: string): SaisieFormat
 }
 
 /**
- * Badge qui ouvrira la saisie de ce champ au bilan (PR 2, non branché).
+ * Badge qui ouvre la saisie de ce champ au bilan.
  * F2 et F3 n'ont pas de champ au niveau 2. F8 ouvre le coût d'arrêt déjà présent.
  */
 export function badgeRequisPourChamp(champId: string): IdFormation | null {
@@ -789,10 +804,11 @@ export function obtenirBadge(etat: EtatFormations, id: IdFormation): EtatFormati
 export function evaluerSaisieFormation(saisie: SaisieFormation, brut: string): ResultatSaisieFormation {
   if (typeof saisie.attendu === "string") {
     const texte = normaliserTexte(brut);
+    const ok = texte.length > 0 && texte === normaliserTexte(saisie.attendu);
     return {
-      ok: texte.length > 0 && texte === normaliserTexte(saisie.attendu),
+      ok,
       valeur: brut.trim() || null,
-      indice: saisie.erreurType,
+      indice: ok ? saisie.erreurType : indicePiege(saisie, texte) ?? saisie.erreurType,
       correction: saisie.correction,
     };
   }
@@ -805,12 +821,69 @@ export function evaluerSaisieFormation(saisie: SaisieFormation, brut: string): R
       correction: saisie.correction,
     };
   }
+  const ok = saisie.bornes
+    ? valeur >= saisie.bornes.min - 1e-9 && valeur <= saisie.bornes.max + 1e-9
+    : Math.abs(valeur - saisie.attendu) <= saisie.tolerance + 1e-9;
   return {
-    ok: Math.abs(valeur - saisie.attendu) <= saisie.tolerance + 1e-9,
+    ok,
     valeur,
-    indice: saisie.erreurType,
+    indice: ok ? saisie.erreurType : indicePiege(saisie, valeur) ?? saisie.erreurType,
     correction: saisie.correction,
   };
+}
+
+/** Sans le badge, le jeu inscrit la valeur. Avec le badge, un champ qu'il avait rempli redevient une saisie. */
+export function appliquerBadgesAuxChamps(champs: readonly ChampCalcul[], badges: readonly IdFormation[]): ChampCalcul[] {
+  return champs.map((champ) => appliquerBadgeAuChamp(champ, badges));
+}
+
+/** Les champs remplis par le jeu ne comptent ni justes ni faux. La formule du score ne change pas. */
+export function champsPourJustesse(champs: readonly ChampCalcul[]): ChampCalcul[] {
+  return champs.filter((champ) => !champ.rempliParLeJeu);
+}
+
+export function estIdFormation(id: string): id is IdFormation {
+  return (IDS_FORMATIONS as readonly string[]).includes(id);
+}
+
+function appliquerBadgeAuChamp(champ: ChampCalcul, badges: readonly IdFormation[]): ChampCalcul {
+  const requis = badgeRequisPourChamp(champ.id);
+  const ouvert = requis === null || badges.includes(requis);
+  if (!ouvert) {
+    return {
+      ...champ,
+      rempliParLeJeu: true,
+      resolu: true,
+      correctionAffichee: false,
+      essais: 0,
+      valeurSaisie: champ.attendu,
+      dernierMessage: "Rempli par le jeu",
+    };
+  }
+  if (champ.rempliParLeJeu) {
+    return {
+      ...champ,
+      rempliParLeJeu: false,
+      resolu: false,
+      correctionAffichee: false,
+      essais: 0,
+      valeurSaisie: null,
+      dernierMessage: null,
+    };
+  }
+  return { ...champ, rempliParLeJeu: champ.rempliParLeJeu ?? false };
+}
+
+function indicePiege(saisie: SaisieFormation, valeur: number | string): string | null {
+  const piege = saisie.pieges?.find((candidat) => memePiege(candidat.valeur, valeur));
+  return piege?.message ?? null;
+}
+
+function memePiege(attendu: number | string, valeur: number | string): boolean {
+  if (typeof attendu === "string" || typeof valeur === "string") {
+    return normaliserTexte(String(attendu)) === normaliserTexte(String(valeur));
+  }
+  return Math.abs(attendu - valeur) <= 0.001 + 1e-9;
 }
 
 export function tentativeVierge(): TentativeFormation {
