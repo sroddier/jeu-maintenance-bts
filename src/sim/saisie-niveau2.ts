@@ -10,6 +10,8 @@ export interface ChampCalcul {
   correctionAffichee: boolean;
   valeurSaisie: number | null;
   dernierMessage: string | null;
+  /** Vrai tant que le badge de l'indicateur manque : le jeu a inscrit la valeur. */
+  rempliParLeJeu: boolean;
 }
 
 export interface ContexteCalcul {
@@ -32,7 +34,7 @@ export interface EvaluationCalcul {
 }
 
 export function toleranceChamp(id: string): number {
-  if (id.startsWith("ai-")) return 0.1;
+  if (id.startsWith("ai-") || id === "aligne") return 0.1;
   if (id === "cout-arret") return 1;
   return 0.05;
 }
@@ -118,6 +120,7 @@ export function nouveauChampCalcul(id: string, libelle: string, attendu: number)
     correctionAffichee: false,
     valeurSaisie: null,
     dernierMessage: null,
+    rempliParLeJeu: false,
   };
 }
 

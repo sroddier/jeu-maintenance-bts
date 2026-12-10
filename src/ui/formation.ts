@@ -5,11 +5,7 @@ import {
   formationAOuvrir,
   formationParId,
   niveauSalaireCosmetique,
-  noterFormationProposee,
-  obtenirBadge,
-  reporterFormation,
   tentativeVierge,
-  etatFormationsInitial,
   type EtatFormations,
   type FormationN2,
   type IdFormation,
@@ -18,9 +14,8 @@ import {
 } from "../sim/formations-n2";
 
 /**
- * Écran de formation. L'état reste dans la page : la sauvegarde des badges
- * et leur remise à zéro au rechargement sont pour la PR 2.
- * Une nouvelle partie dans la même page repart de zéro.
+ * Écran de formation. Les badges sont dans la partie (sauvegarde et journal).
+ * Ici, seulement l'écran en cours : étape, saisie, ou relecture depuis la carte.
  */
 
 type Etape = "formule" | "exemple" | "exercice" | "badge";
@@ -34,14 +29,13 @@ interface SessionFormation {
   etape: Etape;
   etapesVues: number;
   champs: Record<string, ChampSession>;
+  revoir: boolean;
 }
 
-let etat: EtatFormations = etatFormationsInitial();
 let session: SessionFormation | null = null;
 let annonce = "";
 
-export function reinitialiserFormationsUi(): void {
-  etat = etatFormationsInitial();
+export function reinitialiserSessionFormation(): void {
   session = null;
   annonce = "";
 }
@@ -51,17 +45,31 @@ export function annonceFormation(): string {
 }
 
 /** Ouvre la formation due, s'il y en a une. Vrai tant qu'un écran de formation est affiché. */
-export function preparerFormation(tour: number, phase: string): boolean {
-  if (phase !== "goulot" && phase !== "bilan") return false;
+export function preparerFormation(etat: EtatFormations, tour: number, phase: string): boolean {
   if (session) return true;
+  if (phase !== "goulot" && phase !== "bilan") return false;
   const moment: MomentFormation = phase === "goulot" ? "avant-goulot" : "bilan";
   const id = formationAOuvrir(etat, tour, moment);
   if (!id) return false;
-  session = ouvrirSession(id);
+  session = ouvrirSession(id, false);
   return true;
 }
 
-export function htmlFormation(tour: number): string {
+export function ouvrirRevision(id: IdFormation): void {
+  session = ouvrirSession(id, true);
+  annonce = "";
+}
+
+export function sessionFormation(): { id: IdFormation; revoir: boolean } | null {
+  if (!session) return null;
+  return { id: session.id, revoir: session.revoir };
+}
+
+export function fermerSessionFormation(): void {
+  session = null;
+}
+
+export function htmlFormation(tour: number, nombreBadges: number): string {
   if (!session) return "";
   const formation = formationParId(session.id);
   const temps = tempsHtml(session.etape);
@@ -78,38 +86,38 @@ export function htmlFormation(tour: number): string {
     <p class="formation-badge-nom">Badge : ${esc(formation.badge)}</p>
     ${rappel}
     ${approfondissement}
-    ${corps(formation)}
+    ${corps(formation, nombreBadges)}
   </section>`;
 }
 
-export function clicFormation(action: string, tour: number): boolean {
-  if (!session) return false;
+export type ActionFormation = "suite" | "passer" | "continuer" | "fermer";
+
+export function clicFormation(action: string): ActionFormation | null {
+  if (!session) return null;
   if (action === "formation-suite") {
     annonce = "";
     avancer();
-    return true;
+    return "suite";
   }
   if (action === "formation-passer") {
-    const id = session.id;
-    etat = reporterFormation(etat, id);
-    etat = noterFormationProposee(etat, id, tour);
+    if (session.revoir) {
+      session = null;
+      return "fermer";
+    }
     session = null;
     annonce = "Formation reportée au prochain bilan. Elle ne compte pas dans la note.";
-    return true;
+    return "passer";
   }
-  if (action === "formation-continuer") {
-    const id = session.id;
-    etat = obtenirBadge(etat, id);
-    etat = noterFormationProposee(etat, id, tour);
+  if (action === "formation-continuer" || action === "formation-fermer") {
     session = null;
     annonce = "";
-    return true;
+    return action === "formation-fermer" ? "fermer" : "continuer";
   }
-  return false;
+  return null;
 }
 
-export function soumettreFormation(data: FormData, tour: number): void {
-  if (!session || session.etape !== "exercice") return;
+export function soumettreFormation(data: FormData): "badge" | "revoir" | "encours" {
+  if (!session || session.etape !== "exercice") return "encours";
   annonce = "";
   const formation = formationParId(session.id);
   for (const saisie of formation.exercice.saisies) {
@@ -123,19 +131,17 @@ export function soumettreFormation(data: FormData, tour: number): void {
     champ.correctionAffichee = suivant.correctionAffichee;
     champ.message = suivant.message;
   }
-  if (exerciceResolu(session.champs, formation.exercice.saisies)) {
-    etat = obtenirBadge(etat, session.id);
-    etat = noterFormationProposee(etat, session.id, tour);
-    session.etape = "badge";
-  }
+  if (!exerciceResolu(session.champs, formation.exercice.saisies)) return "encours";
+  session.etape = "badge";
+  return session.revoir ? "revoir" : "badge";
 }
 
-function ouvrirSession(id: IdFormation): SessionFormation {
+function ouvrirSession(id: IdFormation, revoir: boolean): SessionFormation {
   const champs: Record<string, ChampSession> = {};
   for (const saisie of formationParId(id).exercice.saisies) {
     champs[saisie.id] = { ...tentativeVierge(), brut: "" };
   }
-  return { id, etape: "formule", etapesVues: 0, champs };
+  return { id, etape: "formule", etapesVues: 0, champs, revoir };
 }
 
 function avancer(): void {
@@ -151,12 +157,12 @@ function avancer(): void {
   }
 }
 
-function corps(formation: FormationN2): string {
+function corps(formation: FormationN2, nombreBadges: number): string {
   if (!session) return "";
   if (session.etape === "formule") return formuleHtml(formation);
   if (session.etape === "exemple") return exempleHtml(formation);
   if (session.etape === "exercice") return exerciceHtml(formation);
-  return badgeHtml(formation);
+  return badgeHtml(formation, nombreBadges);
 }
 
 function formuleHtml(formation: FormationN2): string {
@@ -225,8 +231,14 @@ function champHtml(id: string, libelle: string, attendu: number | string): strin
   return `<div class="champ"><label>${esc(libelle)}<input name="${esc(id)}" inputmode="decimal" autocomplete="off"${valeur}></label>${message}</div>`;
 }
 
-function badgeHtml(formation: FormationN2): string {
-  const niveau = niveauSalaireCosmetique(etat.badges.length);
+function badgeHtml(formation: FormationN2, nombreBadges: number): string {
+  if (session?.revoir) {
+    return `<p class="ok">Tu revois cette formation. Le badge est déjà à toi, et la note ne change pas.</p>
+      <p class="formation-badge">${esc(formation.badge)}</p>
+      <p>Capacité : ${esc(formation.capacite)}.</p>
+      <div class="actions"><button type="button" data-action="formation-fermer">Fermer</button></div>`;
+  }
+  const niveau = niveauSalaireCosmetique(nombreBadges);
   return `<p class="ok">Badge obtenu.</p>
     <p class="formation-badge">${esc(formation.badge)}</p>
     <p>Capacité : ${esc(formation.capacite)}.</p>
@@ -248,6 +260,7 @@ function tempsHtml(etape: Etape): string {
 }
 
 function boutonPasser(): string {
+  if (session?.revoir) return `<button type="button" class="secondaire" data-action="formation-fermer">Fermer</button>`;
   return `<button type="button" class="secondaire" data-action="formation-passer">Passer et reporter</button>`;
 }
 

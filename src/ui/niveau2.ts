@@ -11,6 +11,7 @@ import {
   quantiteEnCommandeN2,
   quantiteStockN2,
   demarrerNiveau2,
+  restaurerPartieN2,
   type ChoixN2,
   type DecisionN2,
   type PartieN2,
@@ -28,12 +29,16 @@ import { ligneValide, nombreEnvoi, versionCourante, type LigneResultat } from ".
 import { normaliserPseudo, pseudoValide } from "../online/pseudo";
 import { stockageNavigateur } from "../online/stockage";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
+import { htmlCarte } from "./carte-joueur";
+import { estIdFormation } from "../sim/formations-n2";
 import {
   annonceFormation,
   clicFormation,
   htmlFormation,
+  ouvrirRevision,
   preparerFormation,
-  reinitialiserFormationsUi,
+  reinitialiserSessionFormation,
+  sessionFormation,
   soumettreFormation,
 } from "./formation";
 
@@ -63,6 +68,7 @@ let montantsDemande: Record<string, string> = {};
 let brouillon: BrouillonAction = brouillonVierge();
 let panneCle = "";
 let magasin = false;
+let carte = false;
 let exercice: { photo: PhotoLigne; champs: ChampCalcul[] } | null = null;
 let statutScore = "";
 let redessiner: () => void = () => undefined;
@@ -78,10 +84,12 @@ export function surfaceNiveau2(): Surface {
 export function quitterNiveau2(): void {
   surface = "off";
   magasin = false;
+  carte = false;
 }
 
 export function commencerNiveau2(seed: string, pseudo: string): void {
-  reinitialiserFormationsUi();
+  reinitialiserSessionFormation();
+  carte = false;
   partie = demarrerNiveau2(seed, pseudo);
   surface = "partie";
   flash = "";
@@ -96,8 +104,9 @@ export function commencerNiveau2(seed: string, pseudo: string): void {
 export function reprendreNiveau2(): boolean {
   const lu = lireSauvegarde();
   if (!lu) return false;
-  reinitialiserFormationsUi();
-  partie = lu;
+  reinitialiserSessionFormation();
+  carte = false;
+  partie = restaurerPartieN2(lu);
   surface = "partie";
   flash = "";
   return true;
@@ -119,16 +128,22 @@ export function texteStatutNiveau2(): string {
 }
 
 export function pageNiveau2(): string {
-  if (surface === "exercice") return pageExercice();
+  if (surface === "exercice") {
+    if (partie && sessionFormation()?.revoir) {
+      return `${bandeau()}<main class="page">${htmlFormation(partie.tour, partie.formations.badges.length)}</main>`;
+    }
+    return pageExercice();
+  }
   if (!partie) return "";
-  if (partie.phase === "termine") return pageFin();
-  if (preparerFormation(partie.tour, partie.phase)) {
+  if (preparerFormation(partie.formations, partie.tour, partie.phase)) {
     return `${bandeau()}<main class="page">
       ${pas()}
-      ${htmlFormation(partie.tour)}
+      ${htmlFormation(partie.tour, partie.formations.badges.length)}
       ${magasin ? magasinHtml() : ""}
+      ${carte ? htmlCarte(partie.pseudo, partie.formations) : ""}
     </main>`;
   }
+  if (partie.phase === "termine") return pageFin();
   const annonce = annonceFormation();
   return `${bandeau()}<main class="page">
     ${pas()}
@@ -137,6 +152,7 @@ export function pageNiveau2(): string {
     ${tableau()}
     ${zone()}
     ${magasin ? magasinHtml() : ""}
+    ${carte ? htmlCarte(partie.pseudo, partie.formations) : ""}
   </main>`;
 }
 
@@ -165,6 +181,21 @@ export function clicNiveau2(bouton: HTMLElement): boolean {
     magasin = false;
     return true;
   }
+  if (action === "carte") {
+    carte = true;
+    return true;
+  }
+  if (action === "fermer-carte") {
+    carte = false;
+    return true;
+  }
+  if (action === "revoir-formation") {
+    const id = bouton.dataset.formation ?? "";
+    if (!partie || !estIdFormation(id) || !partie.formations.badges.includes(id)) return true;
+    carte = false;
+    ouvrirRevision(id);
+    return true;
+  }
   if (action === "accueil") {
     quitterNiveau2();
     return false;
@@ -185,9 +216,18 @@ export function clicNiveau2(bouton: HTMLElement): boolean {
   }
   if (
     partie &&
-    (action === "formation-suite" || action === "formation-passer" || action === "formation-continuer")
+    (action === "formation-suite" ||
+      action === "formation-passer" ||
+      action === "formation-continuer" ||
+      action === "formation-fermer")
   ) {
-    return clicFormation(action, partie.tour);
+    const enCours = sessionFormation();
+    const effet = clicFormation(action);
+    if (effet === "passer" && enCours && !enCours.revoir) {
+      agir({ type: "formation", id: enCours.id, issue: "reportee" });
+    }
+    if (effet === "fermer") carte = true;
+    return effet !== null;
   }
   if (action === "lire") {
     agir({ type: "lire" });
@@ -253,7 +293,11 @@ export function submitNiveau2(form: HTMLFormElement): boolean {
     return true;
   }
   if (kind === "n2-formation" && partie) {
-    soumettreFormation(data, partie.tour);
+    const enCours = sessionFormation();
+    const issu = soumettreFormation(data);
+    if (issu === "badge" && enCours && !enCours.revoir) {
+      agir({ type: "formation", id: enCours.id, issue: "badge" });
+    }
     return true;
   }
   if (kind === "n2-exercice" && exercice) {
@@ -306,7 +350,10 @@ function bandeau(): string {
         <h1>Chef du service maintenance</h1>
         <p class="meta-bandeau">${esc(usine.organisation.produit)} · graine ${esc(seed)}</p>
       </div>
-      <button type="button" class="bouton-inventaire" data-action="inventaire">Inventaire</button>
+      <div class="bandeau-actions">
+        ${partie ? `<button type="button" class="bouton-inventaire" data-action="carte">Ma carte</button>` : ""}
+        <button type="button" class="bouton-inventaire" data-action="inventaire">Inventaire</button>
+      </div>
     </div>
   </div></header>`;
 }
@@ -526,7 +573,7 @@ function ecranBilan(): string {
   const fini = bilan.champs.every((champ) => champ.resolu);
   return `<section class="carte"><h2>Bilan de la semaine ${bilan.tour}</h2>
     ${tableauPhoto(bilan.photo, false)}
-    <p class="muted">Ai à ±0,1 point. Ao, A_ligne, Do, Tp, Tq et TRS à ±0,05 point. Coût d'arrêt à ±1 €. La première erreur donne un indice, la deuxième la correction.</p>
+    <p class="muted">Ai et A_ligne à ±0,1 point. Ao, Do, Tp, Tq et TRS à ±0,05 point. Coût d'arrêt à ±1 €. Sans le badge, le jeu remplit l'indicateur : il ne compte pas dans la justesse. La première erreur donne un indice, la deuxième la correction.</p>
     ${fini ? champsHtml(bilan.champs, true) + `<div class="actions"><button type="button" data-action="tour-suivant">${partie.tour >= NIVEAU_2.nbTours ? "Voir la note" : "Semaine suivante"}</button></div>` : `<form data-form="n2-saisie">${champsHtml(bilan.champs, false)}<div class="actions"><button type="submit">Vérifier</button></div></form>`}
   </section>`;
 }
@@ -553,6 +600,7 @@ function pageFin(): string {
     </div>
     <p class="muted">L'export CSV reste disponible. La note garde la meilleure des deux premières tentatives.</p>
     ${statutScore ? `<p class="muted">${esc(statutScore)}</p>` : ""}
+    ${carte && partie ? htmlCarte(partie.pseudo, partie.formations) : ""}
     <div class="actions">
       <button type="button" data-action="export-n2">Exporter le CSV</button>
       <button type="button" class="secondaire" data-action="rejouer-n2">Rejouer cette graine</button>
@@ -570,9 +618,10 @@ function pageExercice(): string {
     <h2>Exercice — ligne, 10 semaines</h2>
     <p>Corrigé d'atelier inchangé. Tr = ${formatHeures(EXERCICE_LIGNE.tr)}. Changements de format : ${formatHeures(EXERCICE_LIGNE.changementsFormatH)}. Production réalisée ${formatNombre(EXERCICE_LIGNE.productionRealisee, 0)} bouteilles, bonnes ${formatNombre(EXERCICE_LIGNE.productionBonne, 0)}. Cadence du goulot ${formatNombre(EXERCICE_LIGNE.cadence, 0)} b/h. Tf = Tr − ΣTA − changements de format.</p>
     ${tableauPhoto(photo, true)}
-    <p class="muted">Ai à ±0,1 point (la valeur exacte et l'arrondi au dixième passent). A_ligne attendue 80 %, TRS 66,15 %.</p>
+    <p class="muted">Ai et A_ligne à ±0,1 point (la valeur exacte et l'arrondi au dixième passent). Ao, Do, Tp, Tq et TRS à ±0,05 point. A_ligne attendue 80 %, TRS 66,15 %.</p>
     ${fini ? `<p class="ok">${formatNombre(credit, 1)} / ${exercice.champs.length} au barème des essais.</p>${champsHtml(exercice.champs, true)}` : `<form data-form="n2-exercice">${champsHtml(exercice.champs, false)}<div class="actions"><button type="submit">Vérifier</button></div></form>`}
     <div class="actions"><button type="button" class="secondaire" data-action="accueil">Retour</button></div>
+    ${carte && partie ? htmlCarte(partie.pseudo, partie.formations) : ""}
   </section></main>`;
 }
 
@@ -593,11 +642,19 @@ function tableauPhoto(photo: PhotoLigne, exerciceAtelier: boolean): string {
 function champsHtml(champs: readonly ChampCalcul[], figes: boolean): string {
   return champs
     .map((champ) => {
+      if (champ.rempliParLeJeu) {
+        return `<div class="champ champ-jeu"><strong>${esc(champ.libelle)}</strong><p>${esc(valeurChamp(champ))}</p><p class="champ-jeu-mention">Rempli par le jeu</p></div>`;
+      }
       const message = champ.dernierMessage ? `<p class="${champ.correctionAffichee ? "alerte" : champ.resolu ? "ok" : "alerte"}">${esc(champ.dernierMessage)}</p>` : "";
       if (figes || champ.resolu) return `<div class="champ"><strong>${esc(champ.libelle)}</strong>${message}</div>`;
       return `<div class="champ"><label>${esc(champ.libelle)}<input name="${esc(champ.id)}" inputmode="decimal" autocomplete="off"></label>${message}</div>`;
     })
     .join("");
+}
+
+function valeurChamp(champ: ChampCalcul): string {
+  if (champ.id === "cout-arret") return formatEuros(champ.attendu);
+  return formatPourcent(champ.attendu);
 }
 
 function magasinHtml(): string {
@@ -811,7 +868,7 @@ function lireSauvegarde(): PartieN2 | null {
     if (!brut) return null;
     const lu = JSON.parse(brut) as PartieN2;
     if (lu.niveau !== 2 || lu.version !== 1 || !lu.seedLabel || !lu.phase) return null;
-    return lu;
+    return restaurerPartieN2(lu);
   } catch {
     return null;
   }

@@ -337,3 +337,58 @@ form[data-form^="n2-"] select {
   .formation .actions { flex-direction: column; }
   .formation .actions button { width: 100%; }
 }
+
+.bandeau-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.champ-jeu { background: #f7f4ee; border-radius: 10px; padding: 10px 12px; }
+.champ-jeu p { margin: 4px 0 0; }
+.champ-jeu-mention { color: var(--encre-douce); }
+
+.carte-fond {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(22, 50, 74, 0.45);
+  padding: 12px;
+}
+.carte-panneau {
+  width: min(640px, 100%);
+  max-height: min(92vh, 900px);
+  overflow: auto;
+  background: var(--carte);
+  border-radius: 16px;
+  padding: 16px;
+  font-size: 16px;
+}
+.carte-entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.carte-entete h2 { margin: 0; white-space: nowrap; }
+.carte-entete button,
+.carte-badge button {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 16px;
+}
+.carte-nom { margin: 0; font-size: 18px; font-weight: 700; }
+.carte-salaire { margin: 8px 0; font-size: 16px; }
+.carte-jauge { height: 16px; background: #e7dfd2; border-radius: 999px; overflow: hidden; }
+.carte-jauge i { display: block; height: 100%; background: var(--teal); }
+.carte-note { font-size: 16px; color: var(--encre-douce); }
+.carte-badges { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.carte-badge {
+  border: 1px solid var(--filet);
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 16px;
+}
+.carte-badge p { margin: 0 0 4px; }
+.carte-badge-nom { font-weight: 700; font-size: 18px; }
+.carte-badge.obtenu { background: #e7f3f2; border-color: #9dccc8; }
+.carte-badge.verrouille { background: #f7f4ee; color: var(--encre-douce); }
+.carte-badge button { margin-top: 8px; }
+@media (max-width: 420px) {
+  .carte-fond { padding: 0; align-items: stretch; }
+  .carte-panneau { width: 100%; max-height: 100%; border-radius: 0; }
+  .carte-badge button { width: 100%; }
+}
