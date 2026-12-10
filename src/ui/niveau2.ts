@@ -28,6 +28,14 @@ import { ligneValide, nombreEnvoi, versionCourante, type LigneResultat } from ".
 import { normaliserPseudo, pseudoValide } from "../online/pseudo";
 import { stockageNavigateur } from "../online/stockage";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
+import {
+  annonceFormation,
+  clicFormation,
+  htmlFormation,
+  preparerFormation,
+  reinitialiserFormationsUi,
+  soumettreFormation,
+} from "./formation";
 
 const CLE = "jeu-maintenance-bts-niveau2";
 const CLE_ID = "jeu-maintenance-bts-id-niveau2";
@@ -73,6 +81,7 @@ export function quitterNiveau2(): void {
 }
 
 export function commencerNiveau2(seed: string, pseudo: string): void {
+  reinitialiserFormationsUi();
   partie = demarrerNiveau2(seed, pseudo);
   surface = "partie";
   flash = "";
@@ -87,6 +96,7 @@ export function commencerNiveau2(seed: string, pseudo: string): void {
 export function reprendreNiveau2(): boolean {
   const lu = lireSauvegarde();
   if (!lu) return false;
+  reinitialiserFormationsUi();
   partie = lu;
   surface = "partie";
   flash = "";
@@ -112,8 +122,17 @@ export function pageNiveau2(): string {
   if (surface === "exercice") return pageExercice();
   if (!partie) return "";
   if (partie.phase === "termine") return pageFin();
+  if (preparerFormation(partie.tour, partie.phase)) {
+    return `${bandeau()}<main class="page">
+      ${pas()}
+      ${htmlFormation(partie.tour)}
+      ${magasin ? magasinHtml() : ""}
+    </main>`;
+  }
+  const annonce = annonceFormation();
   return `${bandeau()}<main class="page">
     ${pas()}
+    ${annonce ? `<p class="alerte">${esc(annonce)}</p>` : ""}
     ${flash ? `<p class="alerte rouge">${esc(flash)}</p>` : ""}
     ${tableau()}
     ${zone()}
@@ -163,6 +182,12 @@ export function clicNiveau2(bouton: HTMLElement): boolean {
   if (action === "passer-quete") {
     agir({ type: "quete", reponses: null });
     return true;
+  }
+  if (
+    partie &&
+    (action === "formation-suite" || action === "formation-passer" || action === "formation-continuer")
+  ) {
+    return clicFormation(action, partie.tour);
   }
   if (action === "lire") {
     agir({ type: "lire" });
@@ -227,6 +252,10 @@ export function submitNiveau2(form: HTMLFormElement): boolean {
     agir({ type: "saisie", valeurs });
     return true;
   }
+  if (kind === "n2-formation" && partie) {
+    soumettreFormation(data, partie.tour);
+    return true;
+  }
   if (kind === "n2-exercice" && exercice) {
     for (const champ of exercice.champs) {
       if (champ.resolu) continue;
@@ -286,9 +315,9 @@ function pas(): string {
   if (!partie) return "";
   const ordre = ["planifier", "quete", "evenements", "intervenir", "bilan"] as const;
   const libelles = ["Planifier", "Quête", "Événements", "Intervenir", "Bilan"];
-  const index = Math.max(0, ordre.indexOf(partie.phase as (typeof ordre)[number]));
+  const index = ordre.indexOf(partie.phase as (typeof ordre)[number]);
   return `<ol class="phases">${libelles
-    .map((libelle, i) => `<li class="phase${i === index ? " active" : i < index ? " faite" : ""}">${libelle}</li>`)
+    .map((libelle, i) => `<li class="phase${index >= 0 && i === index ? " active" : index >= 0 && i < index ? " faite" : ""}">${libelle}</li>`)
     .join("")}<li class="phase">Semaine ${partie.tour} / ${NIVEAU_2.nbTours}</li></ol>`;
 }
 
