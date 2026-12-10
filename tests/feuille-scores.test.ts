@@ -12,6 +12,8 @@ import {
   corpsEnvoi,
   messageApresEnvoi,
   requeteEnvoi,
+  urlEnvoiUtilisable,
+  urlTableurUtilisable,
 } from "../src/online/feuille";
 import { lireFile } from "../src/online/file";
 import { type LigneResultat } from "../src/online/ligne";
@@ -87,8 +89,6 @@ describe("message envoyé", () => {
 
 describe("adresse vide", () => {
   it("ne contacte pas le réseau, garde le score et affiche un message calme", async () => {
-    expect(URL_ENVOI_SCORES).toBe("");
-    expect(URL_TABLEUR_SCORES).toBe("");
     const stockage = stockageMemoire();
     let appels = 0;
     const client = clientFeuille("", async () => {
@@ -166,10 +166,13 @@ describe("meilleure des deux premières tentatives", () => {
 });
 
 describe("configuration et script", () => {
-  it("laisse les deux adresses vides aux lignes indiquées au professeur", () => {
+  it("place les adresses aux lignes indiquées au professeur", () => {
     const lignes = readFileSync(new URL("../src/online/config.ts", import.meta.url), "utf8").split("\n");
-    expect(lignes[10]).toBe('export const URL_ENVOI_SCORES = "";');
-    expect(lignes[13]).toBe('export const URL_TABLEUR_SCORES = "";');
+    expect(lignes[10]).toBe(`export const URL_ENVOI_SCORES = "${URL_ENVOI_SCORES}";`);
+    expect(lignes[13]).toBe(`export const URL_TABLEUR_SCORES = "${URL_TABLEUR_SCORES}";`);
+    expect(urlEnvoiUtilisable(URL_ENVOI_SCORES)).toBe(true);
+    expect(urlTableurUtilisable(URL_TABLEUR_SCORES)).toBe(true);
+    expect(htmlProf(URL_TABLEUR_SCORES)).toContain(">Ouvrir le tableur des scores</a>");
     const doc = readFileSync(new URL("../docs/google-sheets.md", import.meta.url), "utf8");
     expect(doc).toContain("src/online/config.ts");
     expect(doc).toContain("ligne 11");
