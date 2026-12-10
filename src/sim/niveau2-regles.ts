@@ -297,6 +297,12 @@ export function ratioCredit(questions: readonly QuestionNote[]): number {
   return questions.reduce((somme, question) => somme + question.credit, 0) / questions.length;
 }
 
+/** Moyenne des calculs saisis. Une liste vide vaut 0, pas 100 %. */
+export function ratioCalculs(questions: readonly QuestionNote[]): number {
+  if (questions.length === 0) return 0;
+  return questions.reduce((somme, question) => somme + question.credit, 0) / questions.length;
+}
+
 export function calculerScoreNiveau2(entree: {
   aoGoulotPct: number;
   trsPct: number;
@@ -310,7 +316,7 @@ export function calculerScoreNiveau2(entree: {
   const pointsAo = pointsAoNiveau2(entree.aoGoulotPct);
   const pointsCoutV = pointsCout(entree.coutGlobal, entree.coutReference);
   const pointsTrsV = pointsTrs(entree.trsPct);
-  const justesseCalculs = ratioCredit(entree.calculs);
+  const justesseCalculs = ratioCalculs(entree.calculs);
   const pointsCalculs = 18 * justesseCalculs;
   const pointsBon = 5 * ratioCredit(entree.bons);
   const pointsDepassement = 2 * ratioCredit(entree.depassements);

@@ -13,10 +13,8 @@ import type { ChampCalcul } from "./saisie-niveau2";
  * - `capacite` et `niveauSalaireCosmetique` : carte du joueur, niveau 1 à 9 ;
  * - les badges devront vivre dans la sauvegarde et repartir de zéro à chaque tentative.
  *
- * Prévu pour la PR 3, non envoyé :
- * - `colonnesBadgesPrevu` : « Badges obtenus » et « Nombre de badges », en fin de ligne ;
- * - `ratioCredit` vaut encore 1 quand aucun champ n'est saisi. La correction de cette
- *   justesse, et les colonnes dans le jeu et dans apps-script/Code.gs, viendront ensuite.
+ * Les colonnes du tableur partent de `colonnesBadgesPrevu`.
+ * La justesse des calculs vaut 0 si aucun champ n'entre dans la moyenne.
  */
 
 export const IDS_FORMATIONS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8"] as const;

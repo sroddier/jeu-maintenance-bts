@@ -73,6 +73,14 @@ describe("score et note", () => {
     expect(pointsCout(1500, 1000)).toBeCloseTo(12.5, 6);
   });
 
+  it("une liste de calculs vide vaut 0, pas 25 points ni 100 %", () => {
+    const vide = calculerScore({ aoPct: 99, coutGlobal: 100, coutReference: 120, questions: [] });
+    expect(vide.pointsJustesse).toBe(0);
+    expect(vide.justesseRatio).toBe(0);
+    expect(vide.passage).toBe(false);
+    expect(vide.total).toBeCloseTo(vide.pointsAo + vide.pointsCout, 6);
+  });
+
   it("une partie parfaite atteint 100 et 20/20", () => {
     const score = calculerScore({
       aoPct: 99,

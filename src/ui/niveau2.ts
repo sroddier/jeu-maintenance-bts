@@ -30,7 +30,7 @@ import { normaliserPseudo, pseudoValide } from "../online/pseudo";
 import { stockageNavigateur } from "../online/stockage";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
 import { htmlCarte } from "./carte-joueur";
-import { estIdFormation } from "../sim/formations-n2";
+import { colonnesBadgesPrevu, estIdFormation } from "../sim/formations-n2";
 import {
   annonceFormation,
   clicFormation,
@@ -907,6 +907,7 @@ function envoyerScore(): void {
   const ao = nombreEnvoi(evaluation.photo.parMachine[idGoulot()]?.Ao ?? 0);
   const total = nombreEnvoi(evaluation.score.total);
   const pct = nombreEnvoi(evaluation.score.justesseCalculs * 100);
+  const badges = colonnesBadgesPrevu(partie.formations?.badges ?? []);
   if (ao === null || total === null || pct === null) {
     statutScore = "Score non envoyé : valeur hors barème.";
     return;
@@ -921,6 +922,8 @@ function envoyerScore(): void {
     etoiles: evaluation.score.etoiles,
     pctCalculsJustes: pct,
     versionJeu: versionCourante(),
+    badgesObtenus: badges.badgesObtenus,
+    nbBadges: badges.nombreBadges,
   };
   if (!ligneValide(ligne)) {
     statutScore = "Score non envoyé : la ligne a été refusée.";

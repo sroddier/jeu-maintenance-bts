@@ -7,6 +7,7 @@ import {
 } from "../src/sim/formations-n2";
 import {
   appliquerNiveau2,
+  creditsIndicateurs,
   demarrerNiveau2,
   evaluerNiveau2,
   jouerNiveau2,
@@ -15,7 +16,8 @@ import {
   rejouerNiveau2,
   type PartieN2,
 } from "../src/sim/partie-niveau2";
-import { creditCalcul, evaluerCalcul, toleranceChamp } from "../src/sim/saisie-niveau2";
+import { ratioCalculs } from "../src/sim/niveau2-regles";
+import { creditCalcul, evaluerCalcul, nouveauChampCalcul, toleranceChamp, type ChampCalcul } from "../src/sim/saisie-niveau2";
 import { jouer, politiqueReference } from "../src/sim/partie";
 
 function jusquAuBilan(seed = "2026"): PartieN2 {
@@ -47,6 +49,30 @@ describe("tolérance du bilan, niveau 2", () => {
     expect(evaluerCalcul("do", "85,06", { attendu: 85 }).ok).toBe(false);
   });
 });
+
+describe("justesse des indicateurs", () => {
+  it("ignore l'automatique avant le tour 8, le compte à 0 au tour 8, et vaut 0 si la liste est vide", () => {
+    const auto = nouveauChampCalcul("aligne", "A_ligne (%)", 80);
+    auto.rempliParLeJeu = true;
+    auto.resolu = true;
+    auto.valeurSaisie = 80;
+    const saisi = nouveauChampCalcul("ao-REM", "Ao Remplisseuse (%)", 90);
+    saisi.resolu = true;
+    saisi.valeurSaisie = 90;
+    const notes = creditsIndicateurs([
+      bilan(4, [auto]),
+      bilan(8, [auto, saisi]),
+    ]);
+    expect(notes).toEqual([{ credit: 0 }, { credit: 1 }]);
+    expect(ratioCalculs(notes)).toBe(0.5);
+    expect(ratioCalculs(creditsIndicateurs([bilan(3, [auto])]))).toBe(0);
+    expect(ratioCalculs([])).toBe(0);
+  });
+});
+
+function bilan(tour: number, champs: ChampCalcul[]): PartieN2["bilansClos"][number] {
+  return { tour, tr: tour * 80, photo: photoExerciceLigne(), champs };
+}
 
 describe("badges et bilan du niveau 2", () => {
   it("remplit le champ sans badge et le rend saisissable avec le badge", () => {
@@ -113,6 +139,7 @@ describe("badges et bilan du niveau 2", () => {
     const partie = jouerNiveau2("2026", politiqueReferenceN2);
     expect(partie.formations.badges).toEqual([]);
     expect(partie.bilansClos.every((bilan) => bilan.champs.every((champ) => champ.rempliParLeJeu))).toBe(true);
-    expect(evaluerNiveau2(partie).score.justesseCalculs).toBe(1);
+    expect(evaluerNiveau2(partie).score.justesseCalculs).toBe(0);
+    expect(evaluerNiveau2(partie).score.pointsCalculs).toBe(0);
   });
 });

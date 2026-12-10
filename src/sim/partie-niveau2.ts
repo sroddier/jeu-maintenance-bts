@@ -30,7 +30,6 @@ import { ORDRE_QUETE_MODE, queteParId, queteReussie } from "./quetes";
 import { graineDepuisTexte, suivant } from "./prng";
 import {
   appliquerBadgesAuxChamps,
-  champsPourJustesse,
   estIdFormation,
   etatFormationsInitial,
   formationParId,
@@ -369,7 +368,7 @@ export function photoPartie(p: PartieN2, tr = p.tour * heuresParSemaine()): Phot
 export function evaluerNiveau2(p: PartieN2): { photo: PhotoLigne; coutGlobal: number; coutReference: number; score: ScoreNiveau2 } {
   const photo = photoPartie(p, NIVEAU_2.nbTours * heuresParSemaine());
   const reference = jouerNiveau2(p.seedLabel, politiqueReferenceN2);
-  const calculs = p.bilansClos.flatMap((bilan) => champsPourJustesse(bilan.champs).map((champ) => ({ credit: creditCalcul(champ) })));
+  const calculs = creditsIndicateurs(p.bilansClos);
   const coutGlobal = coutGlobalNote(p);
   const coutReference = coutGlobalNote(reference);
   const score = calculerScoreNiveau2({
@@ -1241,6 +1240,23 @@ function creerBilan(p: PartieN2): BilanN2 {
 }
 
 /** Une sauvegarde d'avant les badges reste lisible. Les badges déjà écrits sont conservés. */
+/**
+ * Champs saisis par l'élève, plus, au seul bilan du dernier tour,
+ * les champs restés automatiques comptés comme non faits (crédit 0).
+ * Les automatiques des tours précédents restent hors moyenne.
+ */
+export function creditsIndicateurs(bilans: readonly BilanN2[]): { credit: number }[] {
+  const notes: { credit: number }[] = [];
+  for (const bilan of bilans) {
+    const dernierTour = bilan.tour >= NIVEAU_2.nbTours;
+    for (const champ of bilan.champs) {
+      if (!champ.rempliParLeJeu) notes.push({ credit: creditCalcul(champ) });
+      else if (dernierTour) notes.push({ credit: 0 });
+    }
+  }
+  return notes;
+}
+
 export function restaurerPartieN2(lu: PartieN2): PartieN2 {
   const formations = formationsValides(lu.formations)
     ? { ...lu.formations, tourSuivi: typeof lu.formations.tourSuivi === "number" ? lu.formations.tourSuivi : 0 }
