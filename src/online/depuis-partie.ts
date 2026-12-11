@@ -1,4 +1,5 @@
 import { evaluerPartie, type Partie } from "../sim/partie";
+import { detailNiveau1 } from "./detail-points";
 import { ligneValide, nombreEnvoi, versionCourante, type LigneResultat } from "./ligne";
 import { normaliserPseudo, pseudoValide } from "./pseudo";
 
@@ -26,6 +27,7 @@ export function resultatDepuisPartie(partie: Partie, id: string): LigneResultat 
     versionJeu: versionCourante(),
     badgesObtenus: "",
     nbBadges: 0,
+    detail: detailNiveau1(score),
   };
   return ligneValide(ligne) ? ligne : null;
 }

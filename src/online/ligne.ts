@@ -1,4 +1,5 @@
 import { VERSION_JEU } from "./config";
+import type { DetailPoints } from "./detail-points";
 import { badgesEnvoiValides } from "./en-tetes-scores";
 import { normaliserPseudo, pseudoValide } from "./pseudo";
 
@@ -17,6 +18,8 @@ export interface LigneResultat {
   badgesObtenus: string;
   /** 0 à 8. 0 au niveau 1. */
   nbBadges: number;
+  /** null : colonne vide, le niveau ne l'utilise pas. */
+  detail: DetailPoints;
 }
 
 /** Colonnes envoyées. created_at reste vide : le serveur met l'heure. */
@@ -32,6 +35,17 @@ export interface LigneSql {
   version_jeu: string;
   badges_obtenus: string;
   nb_badges: number;
+  points_ao: number | null;
+  points_cout: number | null;
+  points_trs: number | null;
+  points_calculs: number | null;
+  points_bons: number | null;
+  points_depassement: number | null;
+  points_justesse: number | null;
+  note_sur_20: number | null;
+  trs_pct: number | null;
+  cout_global: number | null;
+  cout_reference: number | null;
 }
 
 const UUID =
@@ -50,6 +64,17 @@ export function ligneSql(ligne: LigneResultat): LigneSql {
     version_jeu: ligne.versionJeu,
     badges_obtenus: ligne.badgesObtenus,
     nb_badges: ligne.nbBadges,
+    points_ao: ligne.detail.pointsAo,
+    points_cout: ligne.detail.pointsCout,
+    points_trs: ligne.detail.pointsTrs,
+    points_calculs: ligne.detail.pointsCalculs,
+    points_bons: ligne.detail.pointsBons,
+    points_depassement: ligne.detail.pointsDepassement,
+    points_justesse: ligne.detail.pointsJustesse,
+    note_sur_20: ligne.detail.note20,
+    trs_pct: ligne.detail.trsPct,
+    cout_global: ligne.detail.coutGlobal,
+    cout_reference: ligne.detail.coutReference,
   };
 }
 
@@ -69,8 +94,38 @@ export function ligneValide(ligne: LigneResultat): boolean {
     ligne.etoiles <= 3 &&
     dansBorne(ligne.pctCalculsJustes) &&
     /^[0-9A-Za-z.+_-]{1,32}$/.test(ligne.versionJeu) &&
-    badgesEnvoiValides(ligne.badgesObtenus, ligne.nbBadges)
+    badgesEnvoiValides(ligne.badgesObtenus, ligne.nbBadges) &&
+    detailValide(ligne.detail)
   );
+}
+
+const PLAFOND_POINTS = 100;
+const PLAFOND_NOTE = 20;
+const PLAFOND_PCT = 100;
+const PLAFOND_EUROS = 1e12;
+
+function detailValide(detail: DetailPoints | undefined): boolean {
+  if (!detail) return false;
+  return (
+    nombreOptionnel(detail.pointsAo, PLAFOND_POINTS) &&
+    nombreOptionnel(detail.pointsCout, PLAFOND_POINTS) &&
+    nombreOptionnel(detail.pointsTrs, PLAFOND_POINTS) &&
+    nombreOptionnel(detail.pointsCalculs, PLAFOND_POINTS) &&
+    nombreOptionnel(detail.pointsBons, PLAFOND_POINTS) &&
+    nombreOptionnel(detail.pointsDepassement, PLAFOND_POINTS) &&
+    nombreOptionnel(detail.pointsJustesse, PLAFOND_POINTS) &&
+    nombreOptionnel(detail.note20, PLAFOND_NOTE) &&
+    nombreOptionnel(detail.trsPct, PLAFOND_PCT) &&
+    nombreOptionnel(detail.coutGlobal, PLAFOND_EUROS) &&
+    nombreOptionnel(detail.coutReference, PLAFOND_EUROS)
+  );
+}
+
+function nombreOptionnel(n: number | null, plafond: number): boolean {
+  if (n === null) return true;
+  if (typeof n !== "number" || !Number.isFinite(n)) return false;
+  if (n < 0 && n >= -1e-6) return true;
+  return n >= 0 && n <= plafond + 1e-6;
 }
 
 export function nombreEnvoi(n: number): number | null {

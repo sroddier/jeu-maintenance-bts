@@ -122,15 +122,17 @@ Quand le fichier est enregistré et que le site est republié, les parties suiva
 
 Onglet **Scores**, toutes les tentatives, dans cet ordre :
 
-Date, Prénom, Niveau, Version du jeu, Tentative, Score, Étoiles, Ao, Graine, % calculs justes, Identifiant, Badges obtenus, Nombre de badges.
+Date, Prénom, Niveau, Version du jeu, Tentative, Score, Étoiles, Ao, Graine, % calculs justes, Identifiant, Badges obtenus, Nombre de badges, Points Ao, Points coût, Points TRS, Points calculs, Points bons de commande, Points dépassement, Points justesse, Note /20, TRS %, Coût global (€), Coût de référence (€).
 
 La date est l'heure d'arrivée, à Paris. La colonne Tentative est numérotée par le script : 1, puis 2, puis 3, pour le même prénom et le même niveau. Le jeu n'envoie pas de classe : il n'y a pas de colonne Groupe.
 
 Onglet **Meilleur score**, une ligne par élève et par niveau : la note. Colonnes :
 
-Prénom, Niveau, Score, Tentative retenue, Étoiles, Ao, Date, Graine, % calculs justes, Version du jeu, Identifiant, Tentatives reçues, Badges obtenus, Nombre de badges.
+Prénom, Niveau, Score, Tentative retenue, Étoiles, Ao, Date, Graine, % calculs justes, Version du jeu, Identifiant, Tentatives reçues, Badges obtenus, Nombre de badges, Points Ao, Points coût, Points TRS, Points calculs, Points bons de commande, Points dépassement, Points justesse, Note /20, TRS %, Coût global (€), Coût de référence (€).
 
-« Badges obtenus » est une liste comme `F1, F2, F4`, vide au niveau 1. « Nombre de badges » va de 0 à 8. Un envoi ancien, sans ces deux champs, reste accepté : les cellules restent vides. Si l'onglet a encore les anciens titres, le script ajoute les deux colonnes à la fin sans effacer les lignes déjà là.
+« Badges obtenus » est une liste comme `F1, F2, F4`, vide au niveau 1. « Nombre de badges » va de 0 à 8. Le détail des points est celui déjà affiché dans le jeu. Au niveau 1, seules « Points Ao », « Points coût », « Points justesse » et « Note /20 » sont remplies. Au niveau 2, « Points justesse » reste vide : la justesse est déjà coupée en « Points calculs », « Points bons de commande » et « Points dépassement ». « Note /20 » est la note déjà calculée par le jeu (score sur 100 divisé par 5, arrondi au demi-point).
+
+Un envoi ancien, sans ces champs, reste accepté : les cellules restent vides. Si l'onglet a encore les titres d'avant les badges, ou les titres avec les badges mais sans le détail, le script ajoute les colonnes manquantes à la fin sans effacer les lignes déjà là. L'onglet **Meilleur score** recopie le détail de la tentative retenue.
 
 Si tu effaces des lignes à la main dans **Scores**, les numéros de tentative déjà écrits ne changent pas. La note regarde toujours les tentatives 1 et 2. Pour remettre l'onglet **Meilleur score** d'accord avec ce qui reste : **Extensions** > **Apps Script**, en haut choisis la fonction `recalculerMeilleurScore`, puis **Exécuter**.
 

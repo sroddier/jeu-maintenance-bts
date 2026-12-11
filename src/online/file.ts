@@ -1,3 +1,4 @@
+import type { DetailPoints } from "./detail-points";
 import { ligneValide, type LigneResultat } from "./ligne";
 import { CLE_ENVOYES, CLE_FILE, type Stockage } from "./stockage";
 
@@ -72,6 +73,28 @@ function normaliserLigne(valeur: unknown): LigneResultat | null {
     versionJeu: String(ligne.versionJeu ?? ""),
     badgesObtenus: typeof ligne.badgesObtenus === "string" ? ligne.badgesObtenus : "",
     nbBadges: Number.isInteger(ligne.nbBadges) ? Number(ligne.nbBadges) : 0,
+    detail: detailDepuis(ligne.detail),
   };
   return ligneValide(candidat) ? candidat : null;
+}
+
+function detailDepuis(valeur: unknown): DetailPoints {
+  const brut = valeur && typeof valeur === "object" ? (valeur as Partial<DetailPoints>) : {};
+  return {
+    pointsAo: nombreOuNull(brut.pointsAo),
+    pointsCout: nombreOuNull(brut.pointsCout),
+    pointsTrs: nombreOuNull(brut.pointsTrs),
+    pointsCalculs: nombreOuNull(brut.pointsCalculs),
+    pointsBons: nombreOuNull(brut.pointsBons),
+    pointsDepassement: nombreOuNull(brut.pointsDepassement),
+    pointsJustesse: nombreOuNull(brut.pointsJustesse),
+    note20: nombreOuNull(brut.note20),
+    trsPct: nombreOuNull(brut.trsPct),
+    coutGlobal: nombreOuNull(brut.coutGlobal),
+    coutReference: nombreOuNull(brut.coutReference),
+  };
+}
+
+function nombreOuNull(n: unknown): number | null {
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
 }

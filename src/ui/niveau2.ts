@@ -31,6 +31,7 @@ import { stockageNavigateur } from "../online/stockage";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
 import { htmlCarte } from "./carte-joueur";
 import { colonnesBadgesPrevu, estIdFormation } from "../sim/formations-n2";
+import { detailNiveau2 } from "../online/detail-points";
 import {
   annonceFormation,
   clicFormation,
@@ -835,7 +836,22 @@ function brouillonVierge(): BrouillonAction {
 
 function telecharger(): void {
   if (!partie) return;
-  const lignes = ["type;tour;equipement;mode;arret_h;direct;indirect;total"];
+  const evaluation = evaluerNiveau2(partie);
+  const detail = detailNiveau2(evaluation.score, evaluation.photo.trs, evaluation.coutGlobal, evaluation.coutReference);
+  const lignes = [
+    "type;tour;equipement;mode;arret_h;direct;indirect;total",
+    ["synthese", "", "", "score", evaluation.score.total, "", "", ""].join(";"),
+    ["synthese", "", "", "note_sur_20", detail.note20, "", "", ""].join(";"),
+    ["synthese", "", "", "points_ao", detail.pointsAo, "", "", ""].join(";"),
+    ["synthese", "", "", "points_cout", detail.pointsCout, "", "", ""].join(";"),
+    ["synthese", "", "", "points_trs", detail.pointsTrs, "", "", ""].join(";"),
+    ["synthese", "", "", "points_calculs", detail.pointsCalculs, "", "", ""].join(";"),
+    ["synthese", "", "", "points_bons", detail.pointsBons, "", "", ""].join(";"),
+    ["synthese", "", "", "points_depassement", detail.pointsDepassement, "", "", ""].join(";"),
+    ["synthese", "", "", "trs_pct", detail.trsPct, "", "", ""].join(";"),
+    ["synthese", "", "", "cout_global", detail.coutGlobal, "", "", ""].join(";"),
+    ["synthese", "", "", "cout_reference", detail.coutReference, "", "", ""].join(";"),
+  ];
   for (const ev of partie.evenements) {
     lignes.push([ev.type_maintenance, ev.tour, ev.id_equipement, ev.id_mode_defaillance, ev.duree_arret_totale_h, ev.cout_direct_eur, ev.cout_indirect_eur, ev.cout_total_eur].join(";"));
   }
@@ -924,6 +940,7 @@ function envoyerScore(): void {
     versionJeu: versionCourante(),
     badgesObtenus: badges.badgesObtenus,
     nbBadges: badges.nombreBadges,
+    detail: detailNiveau2(evaluation.score, evaluation.photo.trs, evaluation.coutGlobal, evaluation.coutReference),
   };
   if (!ligneValide(ligne)) {
     statutScore = "Score non envoyé : la ligne a été refusée.";

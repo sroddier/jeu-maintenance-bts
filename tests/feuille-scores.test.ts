@@ -41,6 +41,17 @@ describe("message envoyé", () => {
       version_jeu: VERSION_JEU,
       badges_obtenus: "",
       nb_badges: 0,
+      points_ao: 40,
+      points_cout: 25,
+      points_trs: null,
+      points_calculs: null,
+      points_bons: null,
+      points_depassement: null,
+      points_justesse: 22.5,
+      note_sur_20: 17.5,
+      trs_pct: null,
+      cout_global: null,
+      cout_reference: null,
     });
     expect(corps).not.toContain("created_at");
     expect(corps).not.toContain("tentative");
@@ -219,6 +230,17 @@ describe("configuration et script", () => {
       "Identifiant",
       "Badges obtenus",
       "Nombre de badges",
+      "Points Ao",
+      "Points coût",
+      "Points TRS",
+      "Points calculs",
+      "Points bons de commande",
+      "Points dépassement",
+      "Points justesse",
+      "Note /20",
+      "TRS %",
+      "Coût global (€)",
+      "Coût de référence (€)",
     ]) {
       const ici = enTetes.indexOf(`"${nom}"`);
       expect(ici).toBeGreaterThan(position);
@@ -254,6 +276,23 @@ function exemple(id: string): LigneResultat {
     versionJeu: VERSION_JEU,
     badgesObtenus: "",
     nbBadges: 0,
+    detail: detailNiveau1Exemple(),
+  };
+}
+
+function detailNiveau1Exemple() {
+  return {
+    pointsAo: 40,
+    pointsCout: 25,
+    pointsTrs: null,
+    pointsCalculs: null,
+    pointsBons: null,
+    pointsDepassement: null,
+    pointsJustesse: 22.5,
+    note20: 17.5,
+    trsPct: null,
+    coutGlobal: null,
+    coutReference: null,
   };
 }
 
