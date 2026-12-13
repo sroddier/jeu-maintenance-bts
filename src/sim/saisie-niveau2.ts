@@ -12,7 +12,15 @@ export interface ChampCalcul {
   dernierMessage: string | null;
   /** Vrai tant que le badge de l'indicateur manque : le jeu a inscrit la valeur. */
   rempliParLeJeu: boolean;
+  /**
+   * Preuve déjà faite : la GMAO inscrit la valeur.
+   * Ce champ ne recompte pas dans les 18 points (la preuve a déjà été notée).
+   */
+  gmaoAuto: boolean;
 }
+
+export const MENTION_REMPLI_PAR_LE_JEU = "Rempli par le jeu";
+export const MENTION_PREUVE_GMAO = "Preuve validée — GMAO";
 
 export interface ContexteCalcul {
   attendu: number;
@@ -121,6 +129,7 @@ export function nouveauChampCalcul(id: string, libelle: string, attendu: number)
     valeurSaisie: null,
     dernierMessage: null,
     rempliParLeJeu: false,
+    gmaoAuto: false,
   };
 }
 

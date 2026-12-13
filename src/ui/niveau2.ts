@@ -17,7 +17,8 @@ import {
   type PartieN2,
 } from "../sim/partie-niveau2";
 import { queteParId } from "../sim/quetes";
-import { creditCalcul, evaluerCalcul, type ChampCalcul } from "../sim/saisie-niveau2";
+import { type QcmLecture } from "../sim/lecture-qcm";
+import { creditCalcul, evaluerCalcul, MENTION_PREUVE_GMAO, type ChampCalcul } from "../sim/saisie-niveau2";
 import { depannageAutorise, heuresParSemaine, pieceParRef, regleDepannage, usine } from "../sim/usine";
 import { urlPublic } from "../narration/images";
 import { carteVisiteClient } from "../narration/visite";
@@ -290,7 +291,9 @@ export function submitNiveau2(form: HTMLFormElement): boolean {
   if (kind === "n2-saisie" && partie?.bilan) {
     const valeurs: Record<string, string> = {};
     for (const champ of partie.bilan.champs) if (!champ.resolu) valeurs[champ.id] = String(data.get(champ.id) ?? "");
-    agir({ type: "saisie", valeurs });
+    const qcm: Record<string, string> = {};
+    for (const question of partie.bilan.qcm ?? []) if (!question.resolu) qcm[question.id] = String(data.get(`qcm-${question.id}`) ?? "");
+    agir({ type: "saisie", valeurs, qcm });
     return true;
   }
   if (kind === "n2-formation" && partie) {
@@ -571,12 +574,17 @@ function ecranIntervenir(): string {
 function ecranBilan(): string {
   if (!partie?.bilan) return "";
   const bilan = partie.bilan;
-  const fini = bilan.champs.every((champ) => champ.resolu);
+  const fini = bilanComplet(bilan);
+  const corps = `${champsHtml(bilan.champs, fini)}${qcmHtml(bilan.qcm ?? [], fini)}`;
   return `<section class="carte"><h2>Bilan de la semaine ${bilan.tour}</h2>
     ${tableauPhoto(bilan.photo, false)}
-    <p class="muted">Ai et A_ligne à ±0,1 point. Ao, Do, Tp, Tq et TRS à ±0,05 point. Coût d'arrêt à ±1 €. Sans le badge, le jeu remplit l'indicateur : il ne compte pas dans la justesse. La première erreur donne un indice, la deuxième la correction.</p>
-    ${fini ? champsHtml(bilan.champs, true) + `<div class="actions"><button type="button" data-action="tour-suivant">${partie.tour >= NIVEAU_2.nbTours ? "Voir la note" : "Semaine suivante"}</button></div>` : `<form data-form="n2-saisie">${champsHtml(bilan.champs, false)}<div class="actions"><button type="submit">Vérifier</button></div></form>`}
+    <p class="muted">Ai et A_ligne à ±0,1 point. Ao, Do, Tp, Tq et TRS à ±0,05 point. Coût d'arrêt à ±1 €. Sans le badge, le jeu remplit l'indicateur. Avec le badge, la saisie n'est demandée qu'une fois : c'est la preuve. Ensuite la GMAO inscrit la valeur et une question de lecture remplace le calcul. Preuves et questions entrent dans les 18 points. La première erreur donne un indice, la deuxième la correction.</p>
+    ${fini ? `${corps}<div class="actions"><button type="button" data-action="tour-suivant">${partie.tour >= NIVEAU_2.nbTours ? "Voir la note" : "Semaine suivante"}</button></div>` : `<form data-form="n2-saisie">${corps}<div class="actions"><button type="submit">Vérifier</button></div></form>`}
   </section>`;
+}
+
+function bilanComplet(bilan: { champs: readonly ChampCalcul[]; qcm?: readonly QcmLecture[] }): boolean {
+  return bilan.champs.every((champ) => champ.resolu) && (bilan.qcm ?? []).every((question) => question.resolu);
 }
 
 function pageFin(): string {
@@ -591,6 +599,7 @@ function pageFin(): string {
     <p class="note">${formatNombre(score.note20, 1)} <span style="font-size:1rem">/ 20</span></p>
     <p>Score ${formatNombre(score.total, 1)} / 100. Ao du goulot ${formatNombre(score.pointsAo, 1)} · coût ${formatNombre(score.pointsCout, 1)} · TRS ${formatNombre(score.pointsTrs, 1)} · justesse ${formatNombre(score.pointsJustesse, 1)} (calculs ${formatNombre(score.pointsCalculs, 1)}, bon ${formatNombre(score.pointsBon, 1)}, dépassement ${formatNombre(score.pointsDepassement, 1)}).</p>
     <p>TRS ${formatPourcent(evaluation.photo.trs)} ${score.objectifTrs ? "atteint" : "sous"} l'objectif de 65 %. Goulot ${score.goulotPremierCoup ? "trouvé du premier coup" : "manqué"}. Calculs justes ${formatNombre(score.justesseCalculs * 100, 0)} %.</p>
+    <p class="muted">Les 18 points de calculs mêlent les preuves de saisie et les questions de lecture : 1 au premier essai juste, 0,5 au second, 0 si la correction s'affiche. Un indicateur déjà prouvé, rempli par la GMAO, ne compte pas une seconde fois. Les bons de commande restent sur 5 et les dépassements sur 2.</p>
     <div class="chiffres">
       <div class="chiffre"><b>${formatPourcent(evaluation.photo.parMachine.REM?.Ao ?? 0)}</b><span>Ao remplisseuse</span></div>
       <div class="chiffre"><b>${formatPourcent(evaluation.photo.aLigne)}</b><span>A_ligne</span></div>
@@ -640,9 +649,34 @@ function tableauPhoto(photo: PhotoLigne, exerciceAtelier: boolean): string {
   <p>Production ${formatNombre(photo.produites, 0)} bouteilles, dont ${formatNombre(photo.bonnes, 0)} bonnes. Rebuts ${formatNombre(photo.rebuts, 0)}.</p>`;
 }
 
+function qcmHtml(questions: readonly QcmLecture[], figes: boolean): string {
+  if (questions.length === 0) return "";
+  const blocs = questions
+    .map((question) => {
+      const message = question.dernierMessage
+        ? `<p class="${question.correctionAffichee ? "alerte" : question.resolu ? "ok" : "alerte"}">${esc(question.dernierMessage)}</p>`
+        : "";
+      if (figes || question.resolu) {
+        return `<div class="qcm-item"><p><strong>${esc(question.enonce)}</strong></p>${message}</div>`;
+      }
+      const choix = question.choix
+        .map(
+          (item) =>
+            `<label class="ligne"><input type="radio" name="qcm-${esc(question.id)}" value="${esc(item.id)}" required><span>${esc(item.texte)}</span></label>`,
+        )
+        .join("");
+      return `<fieldset class="qcm-item"><legend>${esc(question.enonce)}</legend>${choix}${message}</fieldset>`;
+    })
+    .join("");
+  return `<div class="qcm-lecture"><h3>Questions de lecture</h3><p class="muted">La preuve est déjà faite. Une seule réponse.</p>${blocs}</div>`;
+}
+
 function champsHtml(champs: readonly ChampCalcul[], figes: boolean): string {
   return champs
     .map((champ) => {
+      if (champ.gmaoAuto) {
+        return `<div class="champ champ-gmao"><strong>${esc(champ.libelle)}</strong><p>${esc(valeurChamp(champ))}</p><p class="champ-gmao-mention">${esc(MENTION_PREUVE_GMAO)}</p></div>`;
+      }
       if (champ.rempliParLeJeu) {
         return `<div class="champ champ-jeu"><strong>${esc(champ.libelle)}</strong><p>${esc(valeurChamp(champ))}</p><p class="champ-jeu-mention">Rempli par le jeu</p></div>`;
       }
