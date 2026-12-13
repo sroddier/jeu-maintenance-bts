@@ -46,26 +46,29 @@ function specialiteUsine(modeId: string): string {
   return mode.specialite;
 }
 
-function jusquA(p: PartieN2, predicat: (partie: PartieN2) => boolean): PartieN2 {
+function premierePanne(tourMin: number, margeHeure = 0): PartieN2 {
+  let p = demarrerNiveau2("2026", "Nora L.");
   let garde = 0;
-  while (!predicat(p) && p.phase !== "termine" && garde < 500) {
+  while (p.phase !== "termine" && garde < 800) {
+    const finSemaine = p.semaineDebut + 80;
+    const marge = p.panne ? finSemaine - p.panne.heure : 0;
+    if (p.phase === "intervenir" && p.tour >= tourMin && p.panne && marge > margeHeure) return p;
+    p = appliquerNiveau2(p, politiqueReferenceN2(p));
+    if (p.erreur) throw new Error(p.erreur);
+    garde += 1;
+  }
+  throw new Error(`aucune panne au tour ${tourMin}`);
+}
+
+function conclurePanne(p: PartieN2): PartieN2 {
+  const avant = p.evenements.length;
+  let garde = 0;
+  while (p.evenements.length === avant && p.phase !== "termine" && garde < 8) {
     p = appliquerNiveau2(p, politiqueReferenceN2(p));
     if (p.erreur) throw new Error(p.erreur);
     garde += 1;
   }
   return p;
-}
-
-function premierePanne(tourMin: number): PartieN2 {
-  const p = jusquA(demarrerNiveau2("2026", "Nora L."), (partie) => partie.phase === "intervenir" && partie.tour >= tourMin && partie.panne !== null);
-  if (!p.panne) throw new Error(`aucune panne au tour ${tourMin}`);
-  return p;
-}
-
-function intervenir(p: PartieN2): PartieN2 {
-  const suite = appliquerNiveau2(p, politiqueReferenceN2(p));
-  if (suite.erreur) throw new Error(suite.erreur);
-  return suite;
 }
 
 describe("catalogue des 13 modes", () => {
@@ -130,7 +133,7 @@ describe("déclenchement et temps", () => {
   });
 
   it("ajoute 0 h si le diagnostic est juste du premier coup, et 0,25 h plafonné après une ou plusieurs erreurs", () => {
-    const depart = premierePanne(TOUR_DIAGNOSTIC);
+    const depart = premierePanne(TOUR_DIAGNOSTIC, 6);
     const modeId = depart.panne?.modeId ?? "";
     const fiche = ficheDiagnostic(modeId);
     const autreFamille: FamilleDiagnostic = fiche.famille === "mecanique" ? "electrique" : "mecanique";
@@ -142,7 +145,7 @@ describe("déclenchement et temps", () => {
     expect(supplementDiagnostic(bon.panne?.diagnostic)).toBe(0);
     expect(bon.notesBon).toEqual(depart.notesBon);
     expect(bon.notesDepassement).toEqual(depart.notesDepassement);
-    bon = intervenir(bon);
+    bon = conclurePanne(bon);
 
     let une = structuredClone(depart);
     une = appliquerNiveau2(une, { type: "diagnostic", famille: autreFamille });
@@ -151,7 +154,7 @@ describe("déclenchement et temps", () => {
     une = appliquerNiveau2(une, { type: "diagnostic", famille: fiche.famille });
     une = appliquerNiveau2(une, { type: "diagnostic", mode: modeId });
     expect(supplementDiagnostic(une.panne?.diagnostic)).toBe(PENALITE_DIAGNOSTIC_H);
-    une = intervenir(une);
+    une = conclurePanne(une);
 
     let deux = structuredClone(depart);
     deux = appliquerNiveau2(deux, { type: "diagnostic", famille: fiche.famille });
@@ -159,11 +162,11 @@ describe("déclenchement et temps", () => {
     deux = appliquerNiveau2(deux, { type: "diagnostic", mode: fiche.distracteurs[1] });
     expect(deux.panne?.diagnostic?.etape).toBe("resolu");
     expect(supplementDiagnostic(deux.panne?.diagnostic)).toBe(PENALITE_DIAGNOSTIC_H);
-    deux = intervenir(deux);
+    deux = conclurePanne(deux);
 
-    const evBon = bon.evenements.at(-1);
-    const evUne = une.evenements.at(-1);
-    const evDeux = deux.evenements.at(-1);
+    const evBon = [...bon.evenements].reverse().find((ev) => ev.id_mode_defaillance === modeId && ev.type_maintenance.startsWith("corrective"));
+    const evUne = [...une.evenements].reverse().find((ev) => ev.id_mode_defaillance === modeId && ev.type_maintenance.startsWith("corrective"));
+    const evDeux = [...deux.evenements].reverse().find((ev) => ev.id_mode_defaillance === modeId && ev.type_maintenance.startsWith("corrective"));
     if (!evBon || !evUne || !evDeux) throw new Error("événement manquant");
     expect(evUne.duree_detection_h).toBeCloseTo(evBon.duree_detection_h + PENALITE_DIAGNOSTIC_H, 4);
     expect(evDeux.duree_detection_h).toBeCloseTo(evBon.duree_detection_h + PENALITE_DIAGNOSTIC_H, 4);

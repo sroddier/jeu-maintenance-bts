@@ -20,6 +20,7 @@ import { queteParId } from "../sim/quetes";
 import { creditCalcul, evaluerCalcul, MENTION_PREUVE_GMAO, type ChampCalcul } from "../sim/saisie-niveau2";
 import { type QcmLecture } from "../sim/lecture-qcm";
 import { defiParId, texteAffectation } from "../sim/competences-n2";
+import { ACTIONS_PREVENTIF, mainOeuvreSamedi, tacheSemaine, TAUX_MO_SAMEDI } from "../sim/variete-n2";
 import {
   choixDiagnostic,
   cleMelangeDiagnostic,
@@ -272,7 +273,15 @@ export function submitNiveau2(form: HTMLFormElement): boolean {
   }
   if (kind === "n2-planning") {
     const demandes = demandesDepuis(data);
-    agir({ type: "planning", commandes: brouillonLignes, demandes });
+    const preventif = data.get("preventif");
+    const arbitrage = data.get("arbitrage");
+    agir({
+      type: "planning",
+      commandes: brouillonLignes,
+      demandes,
+      preventif: preventif === null ? null : String(preventif) || null,
+      arbitrage: arbitrage === null ? undefined : String(arbitrage),
+    });
     if (!partie?.erreur) {
       brouillonLignes = [];
       montantsDemande = {};
@@ -504,10 +513,42 @@ function ecranPlanning(): string {
       <div class="actions"><button type="button" class="secondaire" data-action="ajouter-ligne">Ajouter la ligne</button></div>
       ${lignes ? `<ul class="recit">${lignes}</ul>` : `<p class="muted">Aucune ligne pour l'instant. Un bon vide est possible.</p>`}
       <p class="muted">Pièces au tarif standard dans le plafond de ${formatEuros(NIVEAU_2.plafondPiecesEur)}, hors P-REM-04. L'express et la passation restent dans l'enveloppe de ${formatEuros(NIVEAU_2.budgetGlobalEur)}.</p>
+      ${blocTache(partie.tour)}
+      ${blocPreventif()}
       <div class="actions"><button type="submit">Valider le bon et lancer la semaine</button></div>
     </form>
     ${rappelPreventif()}
   </section>`;
+}
+
+function blocTache(tour: number): string {
+  const tache = tacheSemaine(tour);
+  if (!tache) return "";
+  const choix = tache.choix
+    .map(
+      (item) =>
+        `<label class="ligne"><input type="radio" name="arbitrage" value="${esc(item.id)}" required><span>${esc(item.texte)}</span></label>`,
+    )
+    .join("");
+  return `<fieldset><legend>${esc(tache.titre)}</legend>
+    <p>${esc(tache.enonce)}</p>
+    ${choix}
+    <p class="muted">Cet arbitrage est enregistré. Il n'entre pas dans les 18 / 5 / 2.</p>
+  </fieldset>`;
+}
+
+function blocPreventif(): string {
+  const lignes = ACTIONS_PREVENTIF.map((action) => {
+    const mo = mainOeuvreSamedi(action);
+    const piece = action.piece ? `Pièce ${action.piece.ref} ${formatEuros(action.piece.prix)} dans le plafond et l'enveloppe.` : "Sans pièce.";
+    const qui = action.habilitation === "BR" ? "Sofia, habilitation BR." : "Lucas, ou Wissam s'il est malade.";
+    return `<label class="ligne"><input type="radio" name="preventif" value="${esc(action.id)}"><span><strong>${esc(action.libelle)}</strong><br><span class="muted">${formatHeures(action.heures)} · main-d'œuvre ${formatEuros(mo)} hors enveloppe (${formatEuros(TAUX_MO_SAMEDI)}/h). ${esc(piece)} ${esc(qui)}</span></span></label>`;
+  }).join("");
+  return `<fieldset><legend>Préventif samedi, 0 ou 1 action</legend>
+    <label class="ligne"><input type="radio" name="preventif" value="" checked><span>Aucune action</span></label>
+    ${lignes}
+    <p class="muted">Un technicien. Le remplacement systématique ne concerne que les organes d'usure, β &gt; 1. Le préventif des joints REM-M1 reste celui déjà prévu toutes les 4 semaines.</p>
+  </fieldset>`;
 }
 
 function ecranQuete(): string {

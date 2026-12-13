@@ -215,15 +215,19 @@ describe("E01 et le bon de commande", () => {
 
   it("bloque l'interne sans quête et sans les bons EPI, pas la sous-traitance", () => {
     let p = demarrerNiveau2("2026", "Ada L.");
-    p = appliquerNiveau2(p, { type: "goulot", equipement: "REM" });
-    p = appliquerNiveau2(p, { type: "planning", commandes: [], demandes: [] });
-    expect(p.phase).toBe("quete");
-    expect(p.queteCourante).toBe("O-VAT");
-    p = appliquerNiveau2(p, { type: "quete", reponses: null });
-    expect(p.debloques).not.toContain("O-VAT");
-    p = appliquerNiveau2(p, { type: "lire" });
+    let garde = 0;
+    while (
+      !(p.phase === "intervenir" && p.panne?.modeId === "FAR-M1" && p.panne.defiClos && (p.panne.diagnostic === null || p.panne.diagnostic.etape === "resolu")) &&
+      p.phase !== "termine" &&
+      garde < 800
+    ) {
+      p = appliquerNiveau2(p, p.phase === "quete" ? { type: "quete", reponses: null } : politiqueReferenceN2(p));
+      if (p.erreur) throw new Error(p.erreur);
+      garde += 1;
+    }
     expect(p.phase).toBe("intervenir");
     expect(p.panne?.modeId).toBe("FAR-M1");
+    expect(p.debloques).not.toContain("O-VAT");
     const base = {
       nature: "curatif" as const,
       approvisionnement: "stock" as const,

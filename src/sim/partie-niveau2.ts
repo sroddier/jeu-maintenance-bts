@@ -50,6 +50,19 @@ import {
   type EtatCompetences,
 } from "./competences-n2";
 import {
+  ageInitialNiveau2,
+  arbitrageReference,
+  actionPreventif,
+  choixArbitrageValide,
+  estActionPreventif,
+  mainOeuvreSamedi,
+  plafondPiecesDepasse,
+  tacheSemaine,
+  varieteInitiale,
+  varieteValide,
+  type EtatVariete,
+} from "./variete-n2";
+import {
   PENALITE_DIAGNOSTIC_H,
   designationMode,
   diagnosticActif,
@@ -206,7 +219,7 @@ export interface RetourQuete {
 
 export type DecisionN2 =
   | { type: "goulot"; equipement: string }
-  | { type: "planning"; commandes: LigneAchat[]; demandes: DemandeDepassement[] }
+  | { type: "planning"; commandes: LigneAchat[]; demandes: DemandeDepassement[]; preventif?: string | null; arbitrage?: string }
   | { type: "quete"; reponses: [string, string] | null }
   | { type: "lire" }
   | { type: "diagnostic"; famille?: FamilleDiagnostic; mode?: string }
@@ -273,6 +286,8 @@ export interface PartieN2 {
   preuves: EtatPreuves;
   /** Jauges et mini-défis. Remis à zéro à chaque partie. Aucun effet sur la note. */
   competences: EtatCompetences;
+  /** Arbitrages de la semaine et préventifs du samedi. Remis à zéro à chaque partie. */
+  variete: EtatVariete;
   erreur: string | null;
 }
 
@@ -282,9 +297,13 @@ export function demarrerNiveau2(seedLabel: string, pseudo: string): PartieN2 {
   const age: Record<string, number> = {};
   const prochainAge: Record<string, number> = {};
   for (const { mode } of tousLesModes()) {
-    age[mode.id_mode] = 0;
+    const age0 = ageInitialNiveau2(mode);
+    age[mode.id_mode] = age0;
+    const usure = age0 > 0;
     const tirage =
-      mode.effet_correctif === "reparation_minimale" ? tirageReparationMinimale(rng, mode, 0) : tirageRenouvellement(rng, mode);
+      mode.effet_correctif === "reparation_minimale" || usure
+        ? tirageReparationMinimale(rng, mode, age0)
+        : tirageRenouvellement(rng, mode);
     rng = tirage.state;
     prochainAge[mode.id_mode] = tirage.age;
   }
@@ -342,6 +361,7 @@ export function demarrerNiveau2(seedLabel: string, pseudo: string): PartieN2 {
     formations: etatFormationsInitial(),
     preuves: { faites: [] },
     competences: competencesInitiales(),
+    variete: varieteInitiale(),
     erreur: null,
   };
 }
@@ -442,7 +462,13 @@ export function politiqueReferenceN2(p: PartieN2): DecisionN2 {
   if (p.phase === "goulot") return { type: "goulot", equipement: idGoulot() };
   if (p.phase === "planifier") {
     const commandes = besoinsStock(p);
-    return { type: "planning", commandes, demandes: demandesPourPlafond(p.cumulPiecesEur, commandes) };
+    return {
+      type: "planning",
+      commandes,
+      demandes: demandesPourPlafond(p.cumulPiecesEur, commandes),
+      preventif: null,
+      arbitrage: arbitrageReference(p.tour) ?? undefined,
+    };
   }
   if (p.phase === "quete" && p.queteCourante) {
     const quete = queteParId(p.queteCourante);
@@ -597,9 +623,55 @@ function appliquerGoulot(p: PartieN2, decision: Extract<DecisionN2, { type: "gou
   return p;
 }
 
+function preparerArbitrage(tour: number, choix: string | undefined): { choix: string | null; erreur: string | null } {
+  const tache = tacheSemaine(tour);
+  if (!tache || tache.choix.length === 0) return { choix: null, erreur: null };
+  const retenu = choix && choix.length > 0 ? choix : (arbitrageReference(tour) ?? "");
+  if (!choixArbitrageValide(tour, retenu)) return { choix: null, erreur: "Choisis l'arbitrage de la semaine." };
+  return { choix: retenu, erreur: null };
+}
+
+function normaliserPreventif(id: string | null | undefined): string | null | undefined {
+  if (id === undefined || id === null || id === "") return null;
+  return estActionPreventif(id) ? id : undefined;
+}
+
+function refusPreventif(p: PartieN2, id: string): string | null {
+  const action = actionPreventif(id);
+  if (action.remplacement && action.modes.some((modeId) => ficheMode(modeId).mode.beta <= 1)) {
+    return "Le remplacement systématique est réservé aux organes d'usure, β > 1.";
+  }
+  if (action.habilitation === "BR" && p.maladeId === "sofia") {
+    return "Visite électrique BR : Sofia est malade. Choisis une autre action, ou aucune.";
+  }
+  if (action.piece) {
+    if (quantiteStockN2(p, action.piece.ref) < 1) return `Pièce ${action.piece.ref} absente du magasin.`;
+    if (plafondPiecesDepasse(p.cumulPiecesEur, action.piece.prix)) {
+      return `Cette pièce ferait dépasser le plafond de ${formatEuros(NIVEAU_2.plafondPiecesEur)}.`;
+    }
+  }
+  return null;
+}
+
 function appliquerPlanning(p: PartieN2, decision: Extract<DecisionN2, { type: "planning" }>, journaliser: boolean): PartieN2 {
   if (p.phase !== "planifier") {
     p.erreur = "Le planning est déjà validé.";
+    return p;
+  }
+  const arbitrage = preparerArbitrage(p.tour, decision.arbitrage);
+  if (arbitrage.erreur) {
+    p.erreur = arbitrage.erreur;
+    return p;
+  }
+  const productionPrioritaire = p.tour === 2 && arbitrage.choix === "production";
+  const preventif = productionPrioritaire ? null : normaliserPreventif(decision.preventif);
+  if (preventif === undefined) {
+    p.erreur = "Action préventive inconnue.";
+    return p;
+  }
+  const refus = preventif ? refusPreventif(p, preventif) : null;
+  if (refus) {
+    p.erreur = refus;
     return p;
   }
   for (const ligne of decision.commandes) {
@@ -659,6 +731,24 @@ function appliquerPlanning(p: PartieN2, decision: Extract<DecisionN2, { type: "p
     p.passationCumulee = round2(p.passationCumulee + bon.passation);
   }
   if (journaliser) p.journal.push(structuredClone(decision));
+  if (arbitrage.choix) p.variete.arbitrages.push({ tour: p.tour, choix: arbitrage.choix });
+  p.variete.preventifs.push({ tour: p.tour, action: preventif });
+  if (p.tour === 7 && arbitrage.choix === "lecture") p.competences.diagnosticsElec += 1;
+  const tache = tacheSemaine(p.tour);
+  if (tache) {
+    const suite = arbitrage.choix ? ` Choix : ${arbitrage.choix}.` : "";
+    p.recit.push({ tour: p.tour, heure: p.heure, texte: `${tache.titre}.${suite} Aucun point de barème.` });
+  }
+  if (productionPrioritaire) {
+    p.recit.push({ tour: p.tour, heure: p.heure, texte: "Le créneau reste à la production : pas de préventif samedi cette semaine." });
+  } else if (preventif) {
+    const action = actionPreventif(preventif);
+    p.recit.push({
+      tour: p.tour,
+      heure: p.heure,
+      texte: `Préventif samedi prévu : ${action.libelle}. Main-d'œuvre ${formatEuros(mainOeuvreSamedi(action))} hors enveloppe.`,
+    });
+  }
   return lancerSemaine(p);
 }
 
@@ -1220,8 +1310,81 @@ function ouvrirPanne(p: PartieN2, modeId: string, rechute: boolean): void {
   p.recit.push({ tour: p.tour, heure: p.heure, texte: visible });
 }
 
+function realiserPreventifChoisi(p: PartieN2): void {
+  const ligne = p.variete.preventifs.find((item) => item.tour === p.tour);
+  if (!ligne?.action) return;
+  const refus = refusPreventif(p, ligne.action);
+  if (refus) {
+    p.recit.push({ tour: p.tour, heure: null, texte: `Samedi — préventif non fait : ${refus}` });
+    return;
+  }
+  const action = actionPreventif(ligne.action);
+  const techId = action.habilitation === "BR" ? "sofia" : p.maladeId === "lucas" ? "wissam" : action.technicien;
+  let prix = 0;
+  if (action.piece) {
+    const pieces = consommer(p, action.piece.ref, 1);
+    prix = round2((pieces[0]?.quantite ?? 1) * (pieces[0]?.prixUnitaire ?? action.piece.prix));
+    p.cumulPiecesEur = round2(p.cumulPiecesEur + prix);
+    p.enveloppeEur = round2(p.enveloppeEur + prix);
+  }
+  const mo = mainOeuvreSamedi(action);
+  p.variete.moSamediEur = round2(p.variete.moSamediEur + mo);
+  for (const modeId of action.modes) {
+    const fiche = ficheMode(modeId);
+    if (action.remplacement) {
+      p.age[modeId] = 0;
+      const tirage =
+        fiche.mode.effet_correctif === "reparation_minimale"
+          ? tirageReparationMinimale(p.rng, fiche.mode, 0)
+          : tirageRenouvellement(p.rng, fiche.mode);
+      p.rng = tirage.state;
+      p.prochainAge[modeId] = tirage.age;
+    } else {
+      p.age[modeId] = round4(Math.max(0, (p.age[modeId] ?? 0) - action.reductionAgeH));
+    }
+  }
+  const premier = ficheMode(action.modes[0] ?? "FAR-M2");
+  p.compteurEvenement += 1;
+  p.evenements.push({
+    id_evenement: identifiant("PA", p.compteurEvenement),
+    id_equipement: premier.eqId,
+    id_sous_ensemble: premier.mode.id_sous_ensemble,
+    id_mode_defaillance: action.modes.join("+"),
+    description: action.libelle,
+    type_maintenance: action.remplacement ? "preventive_systematique" : "preventive_visite",
+    action: action.remplacement ? "remplacement" : "visite",
+    reparation_provisoire: false,
+    hors_temps_ouverture: true,
+    debut_arret_h_ouverture: null,
+    duree_detection_h: 0,
+    duree_attente_logistique_h: 0,
+    duree_reparation_active_h: action.heures,
+    duree_remise_en_service_h: 0,
+    duree_arret_totale_h: action.heures,
+    nb_techniciens: 1,
+    intervenant: "interne",
+    cout_pieces_eur: prix,
+    cout_main_oeuvre_eur: mo,
+    cout_sous_traitance_eur: 0,
+    cout_direct_eur: prix,
+    cout_indirect_eur: 0,
+    cout_total_eur: prix,
+    cout_arret_production_eur: 0,
+    nb_rebuts_bouteilles: 0,
+    cout_rebuts_eur: 0,
+    tour: p.tour,
+    rechute: false,
+  });
+  p.recit.push({
+    tour: p.tour,
+    heure: null,
+    texte: `Samedi — ${action.libelle}, ${technicienParId(techId).prenom}. Pièces ${formatEuros(prix)} dans l'enveloppe. Main-d'œuvre ${formatEuros(mo)} hors enveloppe.`,
+  });
+}
+
 function cloturerSamedi(p: PartieN2): void {
   if (p.cloturee) return;
+  realiserPreventifChoisi(p);
   const politique = politiqueRemM1();
   const fiche = ficheMode("REM-M1");
   const kit = fiche.mode.pieces_preventive[0];
@@ -1399,6 +1562,11 @@ export function restaurerPartieN2(lu: PartieN2): PartieN2 {
   }));
   if (p.panne) p.panne = normaliserPanne(p.panne);
   p.competences = competencesValides(p.competences) ? { ...p.competences, defis: [...p.competences.defis] } : competencesInitiales();
+  p.variete = varieteValide(p.variete) ? {
+    arbitrages: p.variete.arbitrages.map((ligne) => ({ ...ligne })),
+    preventifs: p.variete.preventifs.map((ligne) => ({ ...ligne })),
+    moSamediEur: p.variete.moSamediEur,
+  } : varieteInitiale();
   return p;
 }
 
