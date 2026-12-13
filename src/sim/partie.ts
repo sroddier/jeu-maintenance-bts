@@ -574,7 +574,11 @@ function appliquerIntervention(p: Partie, choix: ChoixIntervention, decision: De
     tronque: devis.tronque,
   });
 
-  p.indisponibleJusqua = panne.heure + devis.cout.ta;
+  // Même règle qu'au niveau 2 : un arrêt coupé par la fin de campagne
+  // dure jusqu'à l'horizon. Le TA arrondi au dix-millième d'heure peut
+  // retomber un peu avant, et la reprise rouvre alors le mode en boucle.
+  const finArret = panne.heure + devis.cout.ta;
+  p.indisponibleJusqua = devis.tronque ? Math.max(finArret, horizonHeures()) : finArret;
   p.panne = null;
 
   if (choix.nature === "palliatif") {

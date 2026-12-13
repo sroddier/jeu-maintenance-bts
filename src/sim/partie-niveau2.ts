@@ -757,7 +757,14 @@ function appliquerIntervention(p: PartieN2, choix: ChoixN2, decision: DecisionN2
   if (depuisStock && chiffre.pieceArrivee) {
     for (const piece of piecesPanne) consommer(p, piece.ref, piece.quantite);
   }
-  p.indisponibleJusqua = panne.heure + chiffre.cout.ta;
+  // L'arrêt coupé par la fin de campagne occupe tout le temps d'ouverture
+  // restant. Le TA comptabilisé est arrondi au dix-millième d'heure : la
+  // somme peut retomber un peu avant l'horizon. Reprendre la marche dans
+  // cet écart rouvre le mode quand la réparation n'a pas abouti, et l'arrêt
+  // suivant, réduit à zéro par le même arrondi, se redéclenche sans fin.
+  const horizon = NIVEAU_2.nbTours * heuresParSemaine();
+  const finArret = panne.heure + chiffre.cout.ta;
+  p.indisponibleJusqua = chiffre.tronque ? Math.max(finArret, horizon) : finArret;
   p.panne = null;
   if (palliatif) {
     const regle = regleDepannage(mode);
