@@ -381,6 +381,14 @@ form[data-form^="n2-"] select {
 .carte-salaire { margin: 8px 0; font-size: 16px; }
 .carte-jauge { height: 16px; background: #e7dfd2; border-radius: 999px; overflow: hidden; }
 .carte-jauge i { display: block; height: 100%; background: var(--teal); }
+.carte-jauges { display: grid; gap: 8px; margin: 10px 0; }
+.carte-jauge-titre { margin: 0; font-weight: 700; }
+.carte-jauge.meca i { background: var(--ambre); }
+.carte-jauge.elec i { background: var(--teal); }
+.carte-equipe { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fiche-tech { background: #f7f4ee; border-radius: 10px; padding: 10px 12px; }
+.fiche-tech p { margin: 0 0 4px; }
+.bandeau-affect { font-weight: 700; margin: 8px 0 0; }
 .carte-note { font-size: 16px; color: var(--encre-douce); }
 .carte-badges { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 .carte-badge {
