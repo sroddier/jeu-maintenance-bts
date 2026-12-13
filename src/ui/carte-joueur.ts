@@ -1,10 +1,24 @@
+import {
+  FICHES_TECHNICIENS,
+  competencesInitiales,
+  nomTechnicien,
+  plafondJauge,
+  pointsJauge,
+  type EtatCompetences,
+} from "../sim/competences-n2";
 import { FORMATIONS_N2, niveauSalaireCosmetique, type EtatFormations, type IdFormation } from "../sim/formations-n2";
 
-/** Carte du joueur. Le salaire affiché ne change ni l'enveloppe, ni la note. */
-export function htmlCarte(pseudo: string, etat: EtatFormations): string {
+/** Carte du joueur. Les jauges et le salaire ne changent ni l'enveloppe, ni la note. */
+export function htmlCarte(
+  pseudo: string,
+  etat: EtatFormations,
+  competences: EtatCompetences = competencesInitiales(),
+  debloques: readonly string[] = [],
+): string {
   const niveau = niveauSalaireCosmetique(etat.badges.length);
-  const largeur = ((niveau - 1) / 8) * 100;
+  const largeurSalaire = ((niveau - 1) / 8) * 100;
   const badges = FORMATIONS_N2.map((formation) => ligneBadge(formation.id, etat)).join("");
+  const fiches = FICHES_TECHNICIENS.map((fiche) => ligneTechnicien(fiche, debloques)).join("");
   return `<div class="carte-fond"><div class="carte-panneau" role="dialog" aria-labelledby="titre-carte">
     <div class="carte-entete">
       <h2 id="titre-carte">Ma carte</h2>
@@ -12,10 +26,36 @@ export function htmlCarte(pseudo: string, etat: EtatFormations): string {
     </div>
     <p class="carte-nom">${esc(pseudo || "Chef du service maintenance")}</p>
     <p class="carte-salaire">Salaire affiché : niveau ${niveau} sur 9</p>
-    <div class="carte-jauge" aria-hidden="true"><i style="width:${largeur}%"></i></div>
-    <p class="carte-note">Ce niveau ne sort d'aucun budget. Il ne change ni l'enveloppe de 15 000 €, ni la note.</p>
+    <div class="carte-jauge" aria-hidden="true"><i style="width:${largeurSalaire}%"></i></div>
+    <div class="carte-jauges">
+      ${jauge("Mécanique", "meca", pointsJauge("mecanique", competences, debloques), plafondJauge("mecanique"))}
+      ${jauge("Électricité", "elec", pointsJauge("electrique", competences, debloques), plafondJauge("electrique"))}
+    </div>
+    <p class="carte-note">Ces jauges comptent les diagnostics justes, les quêtes d'outils et les mini-défis. Elles ne changent ni l'enveloppe de 15 000 €, ni la note.</p>
+    <h3>Équipe</h3>
+    <ul class="carte-equipe">${fiches}</ul>
     <ul class="carte-badges">${badges}</ul>
   </div></div>`;
+}
+
+function jauge(titre: string, classe: string, points: number, plafond: number): string {
+  const largeur = plafond <= 0 ? 0 : Math.min(100, (points / plafond) * 100);
+  return `<p class="carte-jauge-titre">${titre} · ${points} ${points === 1 ? "réussite" : "réussites"}</p>
+    <div class="carte-jauge ${classe}" role="meter" aria-label="${titre}" aria-valuenow="${points}" aria-valuemax="${plafond}"><i style="width:${largeur}%"></i></div>`;
+}
+
+function ligneTechnicien(fiche: (typeof FICHES_TECHNICIENS)[number], debloques: readonly string[]): string {
+  const outils = fiche.outils
+    .map((id) => `${id}${debloques.includes(id) ? " maîtrisé" : ""}`)
+    .join(", ");
+  const domaine = fiche.specialite === "electrique" ? "Électricité" : "Mécanique";
+  return `<li class="fiche-tech">
+    <p class="carte-badge-nom">${esc(nomTechnicien(fiche))}</p>
+    <p>Spécialité : ${domaine}. Mécanique ${fiche.niveauMeca}/3 · Électricité ${fiche.niveauElec}/3.</p>
+    <p>Habilitation : ${esc(fiche.habilitation)}.</p>
+    <p>${esc(fiche.pointsForts)}</p>
+    <p>Outils : ${esc(outils)}.</p>
+  </li>`;
 }
 
 function ligneBadge(id: IdFormation, etat: EtatFormations): string {
