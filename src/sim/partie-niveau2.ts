@@ -1,6 +1,7 @@
 import { graineConsommation, tirerConsommation, type PieceTiree } from "./consommation";
 import { calculerCout, type DetailCout, type PieceFacturee } from "./couts";
 import { formatEuros, formatHeures, libelleHoraire } from "./format";
+import { agesUsureInitiaux, ageApresReduction, remplacementSystematiqueAutorise } from "./age-usure-n2";
 import { tirageDureesCuratives, tirageRenouvellement, tirageReparationMinimale } from "./fiabilite";
 import { aoGoulot, ORDRE_LIGNE, photoLigne, type EvenementPhoto, type PhotoLigne } from "./ligne-n2";
 import { rebutsCuratif } from "./niveau1";
@@ -69,6 +70,17 @@ import {
 } from "./lecture-qcm";
 import { ChampCalcul, creditCalcul, evaluerCalcul, nouveauChampCalcul, type ContexteCalcul } from "./saisie-niveau2";
 import type { EvenementSpecial, ModeDefaillance } from "./types";
+import {
+  actionParId,
+  choixTache,
+  coutMainOeuvreSamedi,
+  coutSousTraitanceArbitrage,
+  TAUX_SAMEDI_EUR_H,
+  tacheDuTour,
+  technicienPreventif,
+  type ActionPreventive,
+  type EffetArbitrage,
+} from "./variete-n2";
 import {
   depannageAutorise,
   heuresParSemaine,
@@ -206,15 +218,30 @@ export interface RetourQuete {
 
 export type DecisionN2 =
   | { type: "goulot"; equipement: string }
-  | { type: "planning"; commandes: LigneAchat[]; demandes: DemandeDepassement[] }
+  | { type: "planning"; commandes: LigneAchat[]; demandes: DemandeDepassement[]; preventif?: string | null }
   | { type: "quete"; reponses: [string, string] | null }
   | { type: "lire" }
   | { type: "diagnostic"; famille?: FamilleDiagnostic; mode?: string }
   | { type: "mini-defi"; reponse: string }
   | { type: "intervention"; choix: ChoixN2 }
+  | { type: "arbitrage"; choix: string }
   | { type: "saisie"; valeurs: Record<string, string>; qcm?: Record<string, string> }
   | { type: "tour-suivant" }
   | { type: "formation"; id: IdFormation; issue: "badge" | "reportee" };
+
+export interface ArbitrageFait {
+  tour: number;
+  id: string;
+  choix: string;
+}
+
+export interface PreventifFait {
+  tour: number;
+  actionId: string;
+  technicienId: string | null;
+  realise: boolean;
+  motif: string | null;
+}
 
 export interface PartieN2 {
   version: 1;
@@ -273,6 +300,14 @@ export interface PartieN2 {
   preuves: EtatPreuves;
   /** Jauges et mini-défis. Remis à zéro à chaque partie. Aucun effet sur la note. */
   competences: EtatCompetences;
+  /** Arbitrages S2–S8. Remis à zéro à chaque partie. */
+  arbitrages: ArbitrageFait[];
+  /** Action de samedi retenue pour la semaine en cours. Une seule. */
+  preventifChoisi: string | null;
+  /** Historique des samedis. Remis à zéro à chaque partie. */
+  preventifs: PreventifFait[];
+  /** Modes dont la prochaine détection est raccourcie après une visite. */
+  detectionAllegée: string[];
   erreur: string | null;
 }
 
@@ -287,6 +322,10 @@ export function demarrerNiveau2(seedLabel: string, pseudo: string): PartieN2 {
       mode.effet_correctif === "reparation_minimale" ? tirageReparationMinimale(rng, mode, 0) : tirageRenouvellement(rng, mode);
     rng = tirage.state;
     prochainAge[mode.id_mode] = tirage.age;
+  }
+  for (const [id, valeur] of Object.entries(agesUsureInitiaux(seedLabel))) {
+    age[id] = valeur.age;
+    prochainAge[id] = valeur.prochain;
   }
   return {
     version: 1,
@@ -342,6 +381,10 @@ export function demarrerNiveau2(seedLabel: string, pseudo: string): PartieN2 {
     formations: etatFormationsInitial(),
     preuves: { faites: [] },
     competences: competencesInitiales(),
+    arbitrages: [],
+    preventifChoisi: null,
+    preventifs: [],
+    detectionAllegée: [],
     erreur: null,
   };
 }
@@ -362,6 +405,8 @@ export function appliquerNiveau2(partie: PartieN2, decision: DecisionN2, journal
       return appliquerDiagnostic(p, decision, journaliser);
     case "mini-defi":
       return appliquerMiniDefi(p, decision, journaliser);
+    case "arbitrage":
+      return appliquerArbitrage(p, decision, journaliser);
     case "intervention":
       return appliquerIntervention(p, decision.choix, decision, journaliser);
     case "saisie":
@@ -441,8 +486,12 @@ export function evaluerNiveau2(p: PartieN2): { photo: PhotoLigne; coutGlobal: nu
 export function politiqueReferenceN2(p: PartieN2): DecisionN2 {
   if (p.phase === "goulot") return { type: "goulot", equipement: idGoulot() };
   if (p.phase === "planifier") {
+    const tache = tacheDuTour(p.tour);
+    if (tache && !p.arbitrages.some((item) => item.tour === p.tour)) {
+      return { type: "arbitrage", choix: tache.reference };
+    }
     const commandes = besoinsStock(p);
-    return { type: "planning", commandes, demandes: demandesPourPlafond(p.cumulPiecesEur, commandes) };
+    return { type: "planning", commandes, demandes: demandesPourPlafond(p.cumulPiecesEur, commandes), preventif: null };
   }
   if (p.phase === "quete" && p.queteCourante) {
     const quete = queteParId(p.queteCourante);
@@ -602,6 +651,24 @@ function appliquerPlanning(p: PartieN2, decision: Extract<DecisionN2, { type: "p
     p.erreur = "Le planning est déjà validé.";
     return p;
   }
+  if (tacheDuTour(p.tour) && !p.arbitrages.some((item) => item.tour === p.tour)) {
+    p.erreur = "Réponds d'abord à la tâche de la semaine.";
+    return p;
+  }
+  if (p.tour >= 4) {
+    const retenu = decision.preventif ?? null;
+    if (retenu && retenu !== "aucune") {
+      if (!actionParId(retenu)) {
+        p.erreur = "Action préventive inconnue.";
+        return p;
+      }
+      if (p.preventifChoisi) {
+        p.erreur = "Une action de samedi est déjà retenue.";
+        return p;
+      }
+      p.preventifChoisi = retenu;
+    }
+  }
   for (const ligne of decision.commandes) {
     if (ligne.qte === 0) continue;
     if (!Number.isInteger(ligne.qte) || ligne.qte < 0 || ligne.qte > 20) {
@@ -660,6 +727,136 @@ function appliquerPlanning(p: PartieN2, decision: Extract<DecisionN2, { type: "p
   }
   if (journaliser) p.journal.push(structuredClone(decision));
   return lancerSemaine(p);
+}
+
+function appliquerArbitrage(p: PartieN2, decision: Extract<DecisionN2, { type: "arbitrage" }>, journaliser: boolean): PartieN2 {
+  if (p.phase !== "planifier") {
+    p.erreur = "L'arbitrage de la semaine est déjà passé.";
+    return p;
+  }
+  const tache = tacheDuTour(p.tour);
+  if (!tache) {
+    p.erreur = "Pas d'arbitrage cette semaine.";
+    return p;
+  }
+  if (p.arbitrages.some((item) => item.tour === p.tour)) {
+    p.erreur = "L'arbitrage de la semaine est déjà choisi.";
+    return p;
+  }
+  const choix = choixTache(tache, decision.choix);
+  if (!choix) {
+    p.erreur = "Choix d'arbitrage inconnu.";
+    return p;
+  }
+  p.arbitrages.push({ tour: p.tour, id: tache.id, choix: choix.id });
+  appliquerEffetArbitrage(p, choix.effet);
+  if (p.erreur) {
+    p.arbitrages.pop();
+    return p;
+  }
+  p.recit.push({ tour: p.tour, heure: p.heure, texte: choix.retour });
+  if (journaliser) p.journal.push(structuredClone(decision));
+  return p;
+}
+
+function appliquerEffetArbitrage(p: PartieN2, effet: EffetArbitrage): void {
+  switch (effet.type) {
+    case "aucun":
+      return;
+    case "reduire-age": {
+      const mode = ficheMode(effet.modeId).mode;
+      p.age[effet.modeId] = ageApresReduction(p.age[effet.modeId] ?? 0, mode.gamma_h, effet.heures);
+      return;
+    }
+    case "preventif":
+      p.preventifChoisi = effet.actionId;
+      return;
+    case "sous-traiter": {
+      const cout = coutSousTraitanceArbitrage(effet.heures);
+      p.sousTraitanceCumulee = round2(p.sousTraitanceCumulee + cout);
+      p.enveloppeEur = round2(p.enveloppeEur + cout);
+      const fiche = ficheMode(effet.modeId);
+      pousserEvenement(p, {
+        eqId: fiche.eqId,
+        mode: fiche.mode,
+        type: "controle_sous_traite",
+        action: "controle",
+        provisoire: false,
+        hors: true,
+        debut: null,
+        detection: 0,
+        attente: 0,
+        reparation: effet.heures,
+        remise: 0,
+        intervenant: "sous_traitance",
+        nbTechniciens: 0,
+        pieces: [],
+        rebuts: 0,
+        cout: coutHorsLigne(cout, true),
+        rechute: false,
+      });
+      return;
+    }
+    case "depannage": {
+      const age = p.age[effet.modeId] ?? 0;
+      const prochain = p.prochainAge[effet.modeId] ?? age + effet.delaiH;
+      const cible = age + effet.delaiH;
+      if (prochain > cible) p.prochainAge[effet.modeId] = round4(cible);
+      return;
+    }
+    case "commander":
+      poserCommandeUnitaire(p, effet.ref, effet.delai);
+      return;
+    default:
+      return;
+  }
+}
+
+function poserCommandeUnitaire(p: PartieN2, ref: string, delai: "standard" | "express"): void {
+  const bon = preparerBon(p.cumulPiecesEur, [{ ref, qte: 1, delai }], []);
+  const ligne = bon.lignes[0];
+  if (!ligne?.acceptee) {
+    p.recit.push({
+      tour: p.tour,
+      heure: p.heure,
+      texte: `${ref} n'est pas commandé : la ligne dépasserait le plafond pièces de ${formatEuros(NIVEAU_2.plafondPiecesEur)}.`,
+    });
+    return;
+  }
+  const piece = pieceParRef(ref);
+  const retard = delai === "standard" ? tirerRetard(p, piece.probabilite_retard ?? 0) : false;
+  const delaiH = delai === "express" ? delaiExpressHeures(piece) : delaiStandardHeuresPiece(piece) + (retard ? retardHeures(piece) : 0);
+  p.compteurCommande += 1;
+  p.commandes.push({
+    id: identifiant("C", p.compteurCommande),
+    ref,
+    qte: 1,
+    delai,
+    prixUnitaire: round4(ligne.prixPaye / ligne.qte),
+    heureCommande: p.heure,
+    heureArrivee: round4(p.heure + delaiH),
+    livree: false,
+    retard,
+  });
+  p.cumulPiecesEur = bon.cumulPieces;
+  p.enveloppeEur = round2(p.enveloppeEur + bon.ajoutEnveloppe);
+  p.passationCumulee = round2(p.passationCumulee + bon.passation);
+}
+
+function coutHorsLigne(montant: number, sousTraitance: boolean): DetailCout {
+  return {
+    ta: 0,
+    heuresMainOeuvre: 0,
+    coutPieces: 0,
+    coutMainOeuvre: 0,
+    coutSousTraitance: sousTraitance ? montant : 0,
+    coutDirect: montant,
+    penaliteHoraire: 0,
+    coutArret: 0,
+    coutRebuts: 0,
+    coutIndirect: 0,
+    coutTotal: montant,
+  };
 }
 
 function appliquerQuete(p: PartieN2, decision: Extract<DecisionN2, { type: "quete" }>, journaliser: boolean): PartieN2 {
@@ -1212,6 +1409,10 @@ function ouvrirPanne(p: PartieN2, modeId: string, rechute: boolean): void {
     defiMessage: null,
   };
   if (!p.panne.defiId) p.panne.defiClos = true;
+  if (p.detectionAllegée.includes(modeId)) {
+    p.panne.detection = 0.25;
+    p.detectionAllegée = p.detectionAllegée.filter((id) => id !== modeId);
+  }
   const visible = p.panne.diagnostic
     ? `${quand(p.heure)} — panne sur ${nomCourt(fiche.eqId)}. Les symptômes sont à identifier avant d'intervenir. La ligne s'arrête.`
     : rechute
@@ -1239,6 +1440,7 @@ function cloturerSamedi(p: PartieN2): void {
       p.recit.push({ tour: p.tour, heure: null, texte: "Samedi — préventif des joints impossible : le kit complet n'est pas en stock." });
     }
   }
+  realiserPreventif(p);
   const differes = [...p.differes];
   p.differes = [];
   for (const differe of differes) {
@@ -1300,6 +1502,132 @@ function cloturerSamedi(p: PartieN2): void {
     heure: null,
     texte: `Possession du stock cette semaine : ${formatEuros(possession)}. Elle est affichée, elle n'entre pas dans les ${formatEuros(NIVEAU_2.budgetGlobalEur)}.`,
   });
+}
+
+export function executerPreventifSamedi(partie: PartieN2): PartieN2 {
+  const p = structuredClone(partie);
+  realiserPreventif(p);
+  return p;
+}
+
+function realiserPreventif(p: PartieN2): void {
+  const id = p.preventifChoisi;
+  p.preventifChoisi = null;
+  if (!id) return;
+  const action = actionParId(id);
+  if (!action) {
+    p.recit.push({ tour: p.tour, heure: null, texte: "Samedi — l'action préventive retenue est inconnue. Rien n'est fait." });
+    return;
+  }
+  const tech = technicienPreventif(action, p.maladeId);
+  if (!tech) {
+    const motif = action.habilitation === "BR" ? "Sofia (habilitation BR) n'est pas disponible." : "Aucun mécanicien n'est disponible.";
+    p.preventifs.push({ tour: p.tour, actionId: action.id, technicienId: null, realise: false, motif });
+    p.recit.push({ tour: p.tour, heure: null, texte: `Samedi — ${action.titre} impossible : ${motif} Aucune pièce n'est imputée.` });
+    return;
+  }
+  const blocage = bloquerPiecePreventif(p, action);
+  if (blocage) {
+    p.preventifs.push({ tour: p.tour, actionId: action.id, technicienId: tech, realise: false, motif: blocage });
+    p.recit.push({ tour: p.tour, heure: null, texte: `Samedi — ${action.titre} non fait : ${blocage}` });
+    return;
+  }
+  let prix = 0;
+  let pieces: PieceFacturee[] = [];
+  if (action.piece) {
+    prix = pieceParRef(action.piece).prix_unitaire_eur;
+    pieces = consommer(p, action.piece, 1);
+    p.cumulPiecesEur = round2(p.cumulPiecesEur + prix);
+    p.enveloppeEur = round2(p.enveloppeEur + prix);
+  }
+  const mo = coutMainOeuvreSamedi(action.dureeH);
+  let remplace = false;
+  for (const modeId of action.remplacements) {
+    if (remettreANeuf(p, modeId)) remplace = true;
+  }
+  for (const reduction of action.reductions) {
+    const mode = ficheMode(reduction.modeId).mode;
+    const age = p.age[reduction.modeId] ?? 0;
+    const prochain = p.prochainAge[reduction.modeId] ?? 0;
+    const residuel = prochain - age;
+    const nouvelAge = ageApresReduction(age, mode.gamma_h, reduction.heures);
+    p.age[reduction.modeId] = nouvelAge;
+    if (action.id === "ronde-meca" && residuel < 40) p.prochainAge[reduction.modeId] = round4(nouvelAge + 80);
+  }
+  for (const modeId of action.detections) {
+    if (!p.detectionAllegée.includes(modeId)) p.detectionAllegée.push(modeId);
+    if (action.reportH > 0) p.prochainAge[modeId] = round4((p.prochainAge[modeId] ?? 0) + action.reportH);
+  }
+  const fiche = ficheMode(action.modePrincipal);
+  const cout = coutPreventif(prix, mo, action.dureeH);
+  pousserEvenement(p, {
+    eqId: fiche.eqId,
+    mode: fiche.mode,
+    type: remplace ? "preventive_systematique" : "preventive_conditionnelle",
+    action: remplace ? "remplacement" : "controle",
+    provisoire: false,
+    hors: true,
+    debut: null,
+    detection: 0,
+    attente: 0,
+    reparation: action.dureeH,
+    remise: 0,
+    intervenant: "interne",
+    nbTechniciens: 1,
+    pieces,
+    rebuts: 0,
+    cout,
+    rechute: false,
+  });
+  const dernier = p.evenements[p.evenements.length - 1];
+  if (dernier) dernier.description = action.titre;
+  p.preventifs.push({ tour: p.tour, actionId: action.id, technicienId: tech, realise: true, motif: null });
+  const pieceTexte = prix > 0 ? ` Pièce ${formatEuros(prix)}, dans le plafond pièces et dans l'enveloppe.` : " Pas de pièce.";
+  p.recit.push({
+    tour: p.tour,
+    heure: null,
+    texte: `Samedi — ${action.titre} par ${technicienParId(tech).prenom}. Main-d'œuvre ${formatEuros(mo)} à ${TAUX_SAMEDI_EUR_H} €/h, hors enveloppe de ${formatEuros(NIVEAU_2.budgetGlobalEur)}.${pieceTexte}`,
+  });
+}
+
+function bloquerPiecePreventif(p: PartieN2, action: ActionPreventive): string | null {
+  if (!action.piece) return null;
+  const prix = pieceParRef(action.piece).prix_unitaire_eur;
+  if (quantiteStockN2(p, action.piece) < 1) return `${action.piece} n'est pas en stock. L'usure continue.`;
+  if (p.cumulPiecesEur + prix > NIVEAU_2.plafondPiecesEur + 1e-6) {
+    return `${action.piece} ferait dépasser le plafond pièces de ${formatEuros(NIVEAU_2.plafondPiecesEur)}. L'usure continue.`;
+  }
+  if (p.enveloppeEur + prix > NIVEAU_2.budgetGlobalEur + 1e-6) {
+    return `${action.piece} ferait dépasser l'enveloppe de ${formatEuros(NIVEAU_2.budgetGlobalEur)}. L'usure continue.`;
+  }
+  return null;
+}
+
+function remettreANeuf(p: PartieN2, modeId: string): boolean {
+  const mode = ficheMode(modeId).mode;
+  if (!remplacementSystematiqueAutorise(mode)) return false;
+  solderMode(p, modeId);
+  p.age[modeId] = 0;
+  const tirage = tirageRenouvellement(p.rng, mode);
+  p.rng = tirage.state;
+  p.prochainAge[modeId] = tirage.age;
+  return true;
+}
+
+function coutPreventif(prix: number, mo: number, dureeH: number): DetailCout {
+  return {
+    ta: round4(dureeH),
+    heuresMainOeuvre: round4(dureeH),
+    coutPieces: round2(prix),
+    coutMainOeuvre: round2(mo),
+    coutSousTraitance: 0,
+    coutDirect: round2(prix + mo),
+    penaliteHoraire: 0,
+    coutArret: 0,
+    coutRebuts: 0,
+    coutIndirect: 0,
+    coutTotal: round2(prix + mo),
+  };
 }
 
 function technicienSamedi(p: PartieN2, mode: ModeDefaillance): string | null {
@@ -1399,7 +1727,35 @@ export function restaurerPartieN2(lu: PartieN2): PartieN2 {
   }));
   if (p.panne) p.panne = normaliserPanne(p.panne);
   p.competences = competencesValides(p.competences) ? { ...p.competences, defis: [...p.competences.defis] } : competencesInitiales();
+  p.arbitrages = normaliserArbitrages(p.arbitrages);
+  p.preventifs = normaliserPreventifs(p.preventifs);
+  p.preventifChoisi = typeof p.preventifChoisi === "string" && actionParId(p.preventifChoisi) ? p.preventifChoisi : null;
+  p.detectionAllegée = Array.isArray(p.detectionAllegée) ? p.detectionAllegée.filter((id) => typeof id === "string") : [];
   return p;
+}
+
+function normaliserArbitrages(brut: ArbitrageFait[] | undefined): ArbitrageFait[] {
+  if (!Array.isArray(brut)) return [];
+  return brut.flatMap((item) => {
+    if (!item || typeof item.tour !== "number" || typeof item.id !== "string" || typeof item.choix !== "string") return [];
+    return [{ tour: item.tour, id: item.id, choix: item.choix }];
+  });
+}
+
+function normaliserPreventifs(brut: PreventifFait[] | undefined): PreventifFait[] {
+  if (!Array.isArray(brut)) return [];
+  return brut.flatMap((item) => {
+    if (!item || typeof item.tour !== "number" || typeof item.actionId !== "string") return [];
+    return [
+      {
+        tour: item.tour,
+        actionId: item.actionId,
+        technicienId: typeof item.technicienId === "string" ? item.technicienId : null,
+        realise: item.realise === true,
+        motif: typeof item.motif === "string" ? item.motif : null,
+      },
+    ];
+  });
 }
 
 function normaliserPanne(panne: PanneN2): PanneN2 {
