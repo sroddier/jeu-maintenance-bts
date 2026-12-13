@@ -63,6 +63,23 @@ export function tirageRenouvellement(state: number, mode: ModeDefaillance): { st
 }
 
 /**
+ * Prochaine défaillance sachant que l'organe a déjà l'âge `ageActuel`.
+ * Weibull conditionnelle, γ compris : un organe qui a survécu jusqu'à cet âge
+ * ne peut pas tomber dans le passé.
+ */
+export function tirageVieConditionnelle(
+  state: number,
+  mode: ModeDefaillance,
+  ageActuel: number,
+): { state: number; age: number } {
+  const { state: s, u } = uniforme(state);
+  const seuil = Math.max(0, ageActuel - mode.gamma_h);
+  const cumul = (seuil / mode.eta_h) ** mode.beta - Math.log(1 - u);
+  const age = mode.gamma_h + mode.eta_h * cumul ** (1 / mode.beta);
+  return { state: s, age };
+}
+
+/**
  * Prochaine défaillance d'un processus de Poisson non homogène (réparation minimale),
  * même formule que `donnees.py` : η · ((a/η)^β − ln(1−u))^(1/β).
  */

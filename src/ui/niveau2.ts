@@ -31,6 +31,7 @@ import {
   type FamilleDiagnostic,
 } from "../sim/diagnostic-n2";
 import { depannageAutorise, heuresParSemaine, pieceParRef, regleDepannage, usine } from "../sim/usine";
+import { actionParId, ACTIONS_PREVENTIVES, TAUX_SAMEDI_EUR_H, tacheDuTour } from "../sim/variete-n2";
 import { urlPublic } from "../narration/images";
 import { carteVisiteClient } from "../narration/visite";
 import { URL_ENVOI_SCORES } from "../online/config";
@@ -74,6 +75,7 @@ let surface: Surface = "off";
 let partie: PartieN2 | null = null;
 let flash = "";
 let brouillonLignes: LigneAchat[] = [];
+let preventifBrouillon = "aucune";
 let saisieRef = "";
 let saisieQte = "1";
 let saisieDelai: "standard" | "express" = "standard";
@@ -107,6 +109,7 @@ export function commencerNiveau2(seed: string, pseudo: string): void {
   surface = "partie";
   flash = "";
   brouillonLignes = [];
+  preventifBrouillon = "aucune";
   montantsDemande = {};
   magasin = false;
   statutScore = "";
@@ -270,11 +273,23 @@ export function submitNiveau2(form: HTMLFormElement): boolean {
     agir({ type: "goulot", equipement: String(data.get("equipement") ?? "") });
     return true;
   }
+  if (kind === "n2-arbitrage") {
+    const choix = String(data.get("choix") ?? "");
+    if (!choix) {
+      flash = "Choisis une réponse.";
+      return true;
+    }
+    agir({ type: "arbitrage", choix });
+    return true;
+  }
   if (kind === "n2-planning") {
     const demandes = demandesDepuis(data);
-    agir({ type: "planning", commandes: brouillonLignes, demandes });
+    const preventif = String(data.get("preventif") ?? preventifBrouillon);
+    if (preventif) preventifBrouillon = preventif;
+    agir({ type: "planning", commandes: brouillonLignes, demandes, preventif: preventif || null });
     if (!partie?.erreur) {
       brouillonLignes = [];
+      preventifBrouillon = "aucune";
       montantsDemande = {};
     }
     return true;
@@ -447,6 +462,7 @@ function tableau(): string {
 function zone(): string {
   if (!partie) return "";
   if (partie.phase === "goulot") return ecranGoulot();
+  if (partie.phase === "planifier" && tacheEnAttente()) return ecranArbitrage();
   if (partie.phase === "planifier") return ecranPlanning();
   if (partie.phase === "quete") return ecranQuete();
   if (partie.phase === "evenements") return ecranEvenements();
@@ -504,10 +520,67 @@ function ecranPlanning(): string {
       <div class="actions"><button type="button" class="secondaire" data-action="ajouter-ligne">Ajouter la ligne</button></div>
       ${lignes ? `<ul class="recit">${lignes}</ul>` : `<p class="muted">Aucune ligne pour l'instant. Un bon vide est possible.</p>`}
       <p class="muted">Pièces au tarif standard dans le plafond de ${formatEuros(NIVEAU_2.plafondPiecesEur)}, hors P-REM-04. L'express et la passation restent dans l'enveloppe de ${formatEuros(NIVEAU_2.budgetGlobalEur)}.</p>
+      ${blocPreventifSamedi()}
       <div class="actions"><button type="submit">Valider le bon et lancer la semaine</button></div>
     </form>
     ${rappelPreventif()}
+    ${rappelChoixSamedi()}
   </section>`;
+}
+
+function tacheEnAttente(): boolean {
+  const courante = partie;
+  if (!courante) return false;
+  const tache = tacheDuTour(courante.tour);
+  if (!tache) return false;
+  return !courante.arbitrages.some((item) => item.tour === courante.tour);
+}
+
+function ecranArbitrage(): string {
+  if (!partie) return "";
+  const tache = tacheDuTour(partie.tour);
+  if (!tache) return "";
+  const radios = tache.choix
+    .map(
+      (choix) =>
+        `<label class="ligne"><input type="radio" name="choix" value="${esc(choix.id)}" required><span>${esc(choix.texte)}</span></label>`,
+    )
+    .join("");
+  const plafond =
+    partie.tour === 6
+      ? `<p class="muted">Plafond pièces déjà engagé : ${formatEuros(partie.cumulPiecesEur)} / ${formatEuros(NIVEAU_2.plafondPiecesEur)}.</p>`
+      : "";
+  return `<section class="carte"><h2>${esc(tache.titre)} — semaine ${partie.tour}</h2>
+    <p>${esc(tache.enonce)}</p>
+    ${plafond}
+    <form data-form="n2-arbitrage">
+      <fieldset><legend>Un seul choix</legend>${radios}</fieldset>
+      <p class="muted">Une tâche courte, avant le bon de commande. Elle ne change pas les 18 points de calculs, ni les 5 du bon, ni les 2 du dépassement.</p>
+      <div class="actions"><button type="submit">Valider</button></div>
+    </form>
+  </section>`;
+}
+
+function blocPreventifSamedi(): string {
+  if (!partie || partie.tour < 4) return "";
+  const radio = (id: string, texte: string) =>
+    `<label class="ligne"><input type="radio" name="preventif" value="${esc(id)}" ${preventifBrouillon === id ? "checked" : ""} required><span>${esc(texte)}</span></label>`;
+  const options = [
+    radio("aucune", "Aucune action ce samedi"),
+    ...ACTIONS_PREVENTIVES.map((action) => radio(action.id, `${action.titre} — ${action.detail}`)),
+  ].join("");
+  return `<fieldset><legend>Samedi — 0 ou 1 action</legend>
+    ${options}
+    <p class="muted">Un technicien. Main-d'œuvre ${formatEuros(TAUX_SAMEDI_EUR_H)}/h, hors enveloppe de ${formatEuros(NIVEAU_2.budgetGlobalEur)}. Les pièces seules entrent dans le plafond de ${formatEuros(NIVEAU_2.plafondPiecesEur)} et dans l'enveloppe. Le remplacement systématique est réservé à l'usure, β &gt; 1.</p>
+  </fieldset>`;
+}
+
+function rappelChoixSamedi(): string {
+  if (!partie || partie.tour !== 3) return "";
+  const fait = partie.arbitrages.find((item) => item.tour === 3);
+  if (!fait || fait.choix === "aucune") return `<p class="muted">Samedi : aucune action préventive.</p>`;
+  const action = actionParId(fait.choix);
+  return `<p class="alerte">Samedi retenu : ${esc(action?.titre ?? fait.choix)}. Un technicien, hors ouverture.</p>`;
 }
 
 function ecranQuete(): string {
@@ -739,6 +812,7 @@ function pageFin(): string {
       <div class="chiffre"><b>${formatEuros(partie.possessionCumulee)}</b><span>possession, hors note</span></div>
     </div>
     <p class="muted">L'export CSV reste disponible. La note garde la meilleure des deux premières tentatives.</p>
+    ${ligneSynthese()}
     ${statutScore ? `<p class="muted">${esc(statutScore)}</p>` : ""}
     ${carte && partie ? htmlCarte(partie.pseudo, partie.formations, partie.competences, partie.debloques) : ""}
     <div class="actions">
@@ -849,6 +923,8 @@ function magasinHtml(): string {
 
 function ajouterLigne(form: HTMLFormElement): void {
   const data = new FormData(form);
+  const preventif = String(data.get("preventif") ?? "");
+  if (preventif) preventifBrouillon = preventif;
   saisieRef = String(data.get("ref") ?? "").trim().toUpperCase();
   saisieQte = String(data.get("qte") ?? "1");
   saisieDelai = data.get("delai") === "express" ? "express" : "standard";
@@ -1120,6 +1196,15 @@ function envoyerScore(): void {
       statutScore = messageApresEnvoi("en_attente", URL_ENVOI_SCORES);
       redessiner();
     });
+}
+
+function ligneSynthese(): string {
+  if (!partie) return "";
+  const fait = partie.arbitrages.find((item) => item.id === "synthese");
+  const tache = tacheDuTour(8);
+  const choix = tache?.choix.find((item) => item.id === fait?.choix);
+  if (!choix) return "";
+  return `<p>Décision de synthèse : ${esc(choix.texte)}</p>`;
 }
 
 function nom(id: string): string {
