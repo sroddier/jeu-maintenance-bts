@@ -317,6 +317,7 @@ export function calculerScoreNiveau2(entree: {
   const pointsCoutV = pointsCout(entree.coutGlobal, entree.coutReference);
   const pointsTrsV = pointsTrs(entree.trsPct);
   const justesseCalculs = ratioCalculs(entree.calculs);
+  // 18 × justesse. Les questions mêlent preuves et QCM (creditsIndicateurs). Les poids 5 et 2 ne changent pas.
   const pointsCalculs = 18 * justesseCalculs;
   const pointsBon = 5 * ratioCredit(entree.bons);
   const pointsDepassement = 2 * ratioCredit(entree.depassements);

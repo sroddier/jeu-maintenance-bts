@@ -1,6 +1,6 @@
 import { formatEuros, formatHeures, formatNombre, formatPourcent } from "./format";
 import { parserNombre } from "./saisie";
-import type { ChampCalcul } from "./saisie-niveau2";
+import { MENTION_PREUVE_GMAO, MENTION_REMPLI_PAR_LE_JEU, type ChampCalcul } from "./saisie-niveau2";
 
 /**
  * Formations et badges du niveau 2.
@@ -734,6 +734,33 @@ export function badgeRequisPourChamp(champId: string): IdFormation | null {
   return null;
 }
 
+/** Familles de preuve au bilan. F2 (MTBF) et F3 (MTTR, MDT) restent des exercices de formation : ils n'ouvrent pas de champ. */
+export const CLES_PREUVE = ["ai", "ao", "aligne", "trs", "cout"] as const;
+export type ClePreuve = (typeof CLES_PREUVE)[number];
+
+const BADGE_PREUVE: Record<ClePreuve, IdFormation> = {
+  ai: "F4",
+  ao: "F5",
+  aligne: "F6",
+  trs: "F7",
+  cout: "F8",
+};
+
+export function badgeDePreuve(cle: ClePreuve): IdFormation {
+  return BADGE_PREUVE[cle];
+}
+
+export function estClePreuve(id: string): id is ClePreuve {
+  return (CLES_PREUVE as readonly string[]).includes(id);
+}
+
+/** Une preuve par famille : tous les Ai ensemble, tous les Ao ensemble, Do/Tp/Tq/TRS ensemble. */
+export function clePreuveChamp(champId: string): ClePreuve | null {
+  const badge = badgeRequisPourChamp(champId);
+  if (!badge) return null;
+  return CLES_PREUVE.find((cle) => BADGE_PREUVE[cle] === badge) ?? null;
+}
+
 /** Niveau affiché de 1 à 9. Un badge fait +1. Aucun effet sur l'enveloppe ni sur la note. */
 export function niveauSalaireCosmetique(nombreBadges: number): number {
   const bornes = Math.max(0, Math.min(8, Math.floor(nombreBadges)));
@@ -830,46 +857,78 @@ export function evaluerSaisieFormation(saisie: SaisieFormation, brut: string): R
   };
 }
 
-/** Sans le badge, le jeu inscrit la valeur. Avec le badge, un champ qu'il avait rempli redevient une saisie. */
-export function appliquerBadgesAuxChamps(champs: readonly ChampCalcul[], badges: readonly IdFormation[]): ChampCalcul[] {
-  return champs.map((champ) => appliquerBadgeAuChamp(champ, badges));
+/**
+ * Sans le badge, le jeu inscrit la valeur.
+ * Avec le badge, et tant que la preuve n'est pas faite, le champ redevient une saisie.
+ * Preuve déjà faite : la GMAO inscrit la valeur.
+ */
+export function appliquerBadgesAuxChamps(
+  champs: readonly ChampCalcul[],
+  badges: readonly IdFormation[],
+  preuvesFaites: readonly string[] = [],
+): ChampCalcul[] {
+  return champs.map((champ) => appliquerBadgeAuChamp(champ, badges, preuvesFaites));
 }
 
-/** Les champs remplis par le jeu ne comptent ni justes ni faux. La formule du score ne change pas. */
+/** Les champs du jeu et les champs GMAO auto ne sont pas des saisies à noter ici. */
 export function champsPourJustesse(champs: readonly ChampCalcul[]): ChampCalcul[] {
-  return champs.filter((champ) => !champ.rempliParLeJeu);
+  return champs.filter((champ) => !champ.rempliParLeJeu && !champ.gmaoAuto);
 }
 
 export function estIdFormation(id: string): id is IdFormation {
   return (IDS_FORMATIONS as readonly string[]).includes(id);
 }
 
-function appliquerBadgeAuChamp(champ: ChampCalcul, badges: readonly IdFormation[]): ChampCalcul {
+function appliquerBadgeAuChamp(champ: ChampCalcul, badges: readonly IdFormation[], preuvesFaites: readonly string[]): ChampCalcul {
   const requis = badgeRequisPourChamp(champ.id);
-  const ouvert = requis === null || badges.includes(requis);
-  if (!ouvert) {
-    return {
-      ...champ,
-      rempliParLeJeu: true,
-      resolu: true,
-      correctionAffichee: false,
-      essais: 0,
-      valeurSaisie: champ.attendu,
-      dernierMessage: "Rempli par le jeu",
-    };
+  const cle = clePreuveChamp(champ.id);
+  if (!requis || !cle) {
+    if (champ.rempliParLeJeu || champ.gmaoAuto) return champPreuve(champ);
+    return { ...champ, rempliParLeJeu: false, gmaoAuto: false };
   }
-  if (champ.rempliParLeJeu) {
-    return {
-      ...champ,
-      rempliParLeJeu: false,
-      resolu: false,
-      correctionAffichee: false,
-      essais: 0,
-      valeurSaisie: null,
-      dernierMessage: null,
-    };
-  }
-  return { ...champ, rempliParLeJeu: champ.rempliParLeJeu ?? false };
+  if (!badges.includes(requis)) return champJeu(champ);
+  if (preuvesFaites.includes(cle) || champ.gmaoAuto) return champGmao(champ);
+  if (champ.rempliParLeJeu) return champPreuve(champ);
+  return { ...champ, rempliParLeJeu: false, gmaoAuto: false };
+}
+
+function champJeu(champ: ChampCalcul): ChampCalcul {
+  return {
+    ...champ,
+    rempliParLeJeu: true,
+    gmaoAuto: false,
+    resolu: true,
+    correctionAffichee: false,
+    essais: 0,
+    valeurSaisie: champ.attendu,
+    dernierMessage: MENTION_REMPLI_PAR_LE_JEU,
+  };
+}
+
+function champGmao(champ: ChampCalcul): ChampCalcul {
+  return {
+    ...champ,
+    rempliParLeJeu: false,
+    gmaoAuto: true,
+    resolu: true,
+    correctionAffichee: false,
+    essais: 0,
+    valeurSaisie: champ.attendu,
+    dernierMessage: MENTION_PREUVE_GMAO,
+  };
+}
+
+function champPreuve(champ: ChampCalcul): ChampCalcul {
+  return {
+    ...champ,
+    rempliParLeJeu: false,
+    gmaoAuto: false,
+    resolu: false,
+    correctionAffichee: false,
+    essais: 0,
+    valeurSaisie: null,
+    dernierMessage: null,
+  };
 }
 
 function indicePiege(saisie: SaisieFormation, valeur: number | string): string | null {
