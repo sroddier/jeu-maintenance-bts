@@ -30,15 +30,24 @@ import { ORDRE_QUETE_MODE, queteParId, queteReussie } from "./quetes";
 import { graineDepuisTexte, suivant } from "./prng";
 import {
   appliquerBadgesAuxChamps,
+  estClePreuve,
   estIdFormation,
   etatFormationsInitial,
   formationParId,
   noterFormationProposee,
   obtenirBadge,
   reporterFormation,
+  type ClePreuve,
   type EtatFormations,
   type IdFormation,
 } from "./formations-n2";
+import {
+  correctionQcm,
+  creditQcm,
+  genererQcmLecture,
+  preuvesApresCloture,
+  type QcmLecture,
+} from "./lecture-qcm";
 import { ChampCalcul, creditCalcul, evaluerCalcul, nouveauChampCalcul, type ContexteCalcul } from "./saisie-niveau2";
 import type { EvenementSpecial, ModeDefaillance } from "./types";
 import {
@@ -154,6 +163,13 @@ export interface BilanN2 {
   tr: number;
   photo: PhotoLigne;
   champs: ChampCalcul[];
+  /** Questions de lecture. Vide pendant la preuve, et tant que le badge manque. */
+  qcm: QcmLecture[];
+}
+
+export interface EtatPreuves {
+  /** Familles dont la saisie de preuve est déjà close. Remises à zéro à chaque partie. */
+  faites: ClePreuve[];
 }
 
 export interface RetourQuete {
@@ -168,7 +184,7 @@ export type DecisionN2 =
   | { type: "quete"; reponses: [string, string] | null }
   | { type: "lire" }
   | { type: "intervention"; choix: ChoixN2 }
-  | { type: "saisie"; valeurs: Record<string, string> }
+  | { type: "saisie"; valeurs: Record<string, string>; qcm?: Record<string, string> }
   | { type: "tour-suivant" }
   | { type: "formation"; id: IdFormation; issue: "badge" | "reportee" };
 
@@ -225,6 +241,8 @@ export interface PartieN2 {
   journal: DecisionN2[];
   /** Badges, reports et formations déjà ouvertes dans le tour. Remis à zéro à chaque partie. */
   formations: EtatFormations;
+  /** Preuves de calcul déjà faites. Remises à zéro à chaque partie, avec les QCM des bilans. */
+  preuves: EtatPreuves;
   erreur: string | null;
 }
 
@@ -292,6 +310,7 @@ export function demarrerNiveau2(seedLabel: string, pseudo: string): PartieN2 {
     notesDepassement: [],
     journal: [],
     formations: etatFormationsInitial(),
+    preuves: { faites: [] },
     erreur: null,
   };
 }
@@ -396,10 +415,12 @@ export function politiqueReferenceN2(p: PartieN2): DecisionN2 {
   }
   if (p.phase === "evenements") return { type: "lire" };
   if (p.phase === "intervenir" && p.panne) return { type: "intervention", choix: choixReference(p) };
-  if (p.phase === "bilan" && p.bilan?.champs.some((champ) => !champ.resolu)) {
+  if (p.phase === "bilan" && p.bilan && bilanIncomplet(p.bilan)) {
     const valeurs: Record<string, string> = {};
     for (const champ of p.bilan.champs) if (!champ.resolu) valeurs[champ.id] = String(champ.attendu);
-    return { type: "saisie", valeurs };
+    const qcm: Record<string, string> = {};
+    for (const question of p.bilan.qcm ?? []) if (!question.resolu) qcm[question.id] = question.reponse;
+    return { type: "saisie", valeurs, qcm };
   }
   return { type: "tour-suivant" };
 }
@@ -805,8 +826,27 @@ function appliquerSaisie(p: PartieN2, decision: Extract<DecisionN2, { type: "sai
       } else champ.dernierMessage = resultat.indice;
     }
   }
+  const reponses = decision.qcm ?? {};
+  for (const question of p.bilan.qcm ?? []) {
+    if (question.resolu || !(question.id in reponses)) continue;
+    traite = true;
+    const choix = reponses[question.id] ?? "";
+    question.reponseSaisie = choix || null;
+    if (choix === question.reponse) {
+      question.resolu = true;
+      question.correctionAffichee = false;
+      question.dernierMessage = "Juste.";
+    } else {
+      question.essais += 1;
+      if (question.essais >= 2) {
+        question.resolu = true;
+        question.correctionAffichee = true;
+        question.dernierMessage = correctionQcm(question);
+      } else question.dernierMessage = "Ce n'est pas la bonne lecture. Compare les chiffres affichés.";
+    }
+  }
   if (!traite) {
-    p.erreur = "Saisis les indicateurs encore ouverts.";
+    p.erreur = "Réponds aux indicateurs et aux questions de lecture encore ouverts.";
     return p;
   }
   if (journaliser) p.journal.push(structuredClone(decision));
@@ -823,7 +863,9 @@ function appliquerFormation(p: PartieN2, decision: Extract<DecisionN2, { type: "
     decision.issue === "badge"
       ? noterFormationProposee(obtenirBadge(p.formations, decision.id), decision.id, p.tour)
       : noterFormationProposee(reporterFormation(p.formations, decision.id), decision.id, p.tour);
-  if (p.bilan) p.bilan = { ...p.bilan, champs: appliquerBadgesAuxChamps(p.bilan.champs, p.formations.badges) };
+  if (p.bilan) {
+    p.bilan = { ...p.bilan, champs: appliquerBadgesAuxChamps(p.bilan.champs, p.formations.badges, p.preuves.faites) };
+  }
   if (journaliser) p.journal.push(structuredClone(decision));
   const texte =
     decision.issue === "badge"
@@ -838,11 +880,12 @@ function appliquerTourSuivant(p: PartieN2, decision: DecisionN2, journaliser: bo
     p.erreur = "Termine le bilan avant de continuer.";
     return p;
   }
-  if (p.bilan.champs.some((champ) => !champ.resolu)) {
-    p.erreur = "Les indicateurs ne sont pas encore tous traités.";
+  if (bilanIncomplet(p.bilan)) {
+    p.erreur = "Les indicateurs et les questions de lecture ne sont pas encore tous traités.";
     return p;
   }
   if (journaliser) p.journal.push(structuredClone(decision));
+  p.preuves = { faites: preuvesApresCloture(p.preuves.faites, p.formations.badges, p.bilan.photo, p.bilan.tour) };
   p.bilansClos.push(p.bilan);
   p.bilan = null;
   if (p.tour >= NIVEAU_2.nbTours) {
@@ -1243,23 +1286,39 @@ export function champsPhoto(photo: PhotoLigne): ChampCalcul[] {
 function creerBilan(p: PartieN2): BilanN2 {
   const tr = p.tour * heuresParSemaine();
   const photo = photoLigne(p.evenements, tr);
-  return { tour: p.tour, tr, photo, champs: appliquerBadgesAuxChamps(champsPhoto(photo), p.formations.badges) };
+  const champs = appliquerBadgesAuxChamps(champsPhoto(photo), p.formations.badges, p.preuves.faites);
+  const qcm = genererQcmLecture({
+    photo,
+    evenements: p.evenements,
+    preuvesFaites: p.preuves.faites,
+    badges: p.formations.badges,
+    tour: p.tour,
+  });
+  return { tour: p.tour, tr, photo, champs, qcm };
+}
+
+function bilanIncomplet(bilan: BilanN2): boolean {
+  return bilan.champs.some((champ) => !champ.resolu) || (bilan.qcm ?? []).some((question) => !question.resolu);
 }
 
 /** Une sauvegarde d'avant les badges reste lisible. Les badges déjà écrits sont conservés. */
 /**
- * Champs saisis par l'élève, plus, au seul bilan du dernier tour,
- * les champs restés automatiques comptés comme non faits (crédit 0).
- * Les automatiques des tours précédents restent hors moyenne.
+ * Questions des 18 points : preuves saisies, QCM de lecture, et au tour 8 les champs
+ * encore remplis par le jeu (badge absent, crédit 0).
+ * Un champ GMAO auto est ignoré : la preuve de sa famille est déjà dans un bilan précédent.
+ * justesse = somme des crédits / nombre de questions. pointsCalculs = 18 × justesse.
+ * Crédit d'une preuve ou d'un QCM : 1 au premier essai juste, 0,5 au second, 0 si la correction est affichée.
  */
 export function creditsIndicateurs(bilans: readonly BilanN2[]): { credit: number }[] {
   const notes: { credit: number }[] = [];
   for (const bilan of bilans) {
     const dernierTour = bilan.tour >= NIVEAU_2.nbTours;
     for (const champ of bilan.champs) {
+      if (champ.gmaoAuto) continue;
       if (!champ.rempliParLeJeu) notes.push({ credit: creditCalcul(champ) });
       else if (dernierTour) notes.push({ credit: 0 });
     }
+    for (const question of bilan.qcm ?? []) notes.push({ credit: creditQcm(question) });
   }
   return notes;
 }
@@ -1268,17 +1327,48 @@ export function restaurerPartieN2(lu: PartieN2): PartieN2 {
   const formations = formationsValides(lu.formations)
     ? { ...lu.formations, tourSuivi: typeof lu.formations.tourSuivi === "number" ? lu.formations.tourSuivi : 0 }
     : etatFormationsInitial();
-  const p: PartieN2 = { ...lu, formations };
-  if (p.bilan) p.bilan = { ...p.bilan, champs: appliquerBadgesAuxChamps(p.bilan.champs.map(champCharge), formations.badges) };
+  const preuves = preuvesValides(lu.preuves) ? { faites: [...lu.preuves.faites] } : { faites: [] };
+  const p: PartieN2 = { ...lu, formations, preuves };
+  if (p.bilan) {
+    p.bilan = {
+      ...p.bilan,
+      qcm: (p.bilan.qcm ?? []).flatMap(qcmCharge),
+      champs: appliquerBadgesAuxChamps(p.bilan.champs.map(champCharge), formations.badges, preuves.faites),
+    };
+  }
   p.bilansClos = (p.bilansClos ?? []).map((bilan) => ({
     ...bilan,
+    qcm: (bilan.qcm ?? []).flatMap(qcmCharge),
     champs: bilan.champs.map(champCharge),
   }));
   return p;
 }
 
 function champCharge(champ: ChampCalcul): ChampCalcul {
-  return { ...champ, rempliParLeJeu: champ.rempliParLeJeu === true };
+  return { ...champ, rempliParLeJeu: champ.rempliParLeJeu === true, gmaoAuto: champ.gmaoAuto === true };
+}
+
+function preuvesValides(etat: EtatPreuves | undefined): etat is EtatPreuves {
+  return !!etat && Array.isArray(etat.faites) && etat.faites.every((id) => estClePreuve(id));
+}
+
+function qcmCharge(qcm: QcmLecture): QcmLecture[] {
+  if (!qcm || typeof qcm.id !== "string" || typeof qcm.enonce !== "string" || !Array.isArray(qcm.choix) || typeof qcm.reponse !== "string") {
+    return [];
+  }
+  if (!estClePreuve(qcm.famille)) return [];
+  return [{
+    id: qcm.id,
+    famille: qcm.famille,
+    enonce: qcm.enonce,
+    choix: qcm.choix.filter((choix) => choix && typeof choix.id === "string" && typeof choix.texte === "string"),
+    reponse: qcm.reponse,
+    essais: typeof qcm.essais === "number" ? qcm.essais : 0,
+    resolu: qcm.resolu === true,
+    correctionAffichee: qcm.correctionAffichee === true,
+    reponseSaisie: typeof qcm.reponseSaisie === "string" ? qcm.reponseSaisie : null,
+    dernierMessage: typeof qcm.dernierMessage === "string" ? qcm.dernierMessage : null,
+  }];
 }
 
 function formationsValides(etat: EtatFormations | undefined): etat is EtatFormations {

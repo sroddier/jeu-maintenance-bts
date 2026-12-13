@@ -342,6 +342,13 @@ form[data-form^="n2-"] select {
 .champ-jeu { background: #f7f4ee; border-radius: 10px; padding: 10px 12px; }
 .champ-jeu p { margin: 4px 0 0; }
 .champ-jeu-mention { color: var(--encre-douce); }
+.champ-gmao { background: #e7f3f2; border-radius: 10px; padding: 10px 12px; }
+.champ-gmao p { margin: 4px 0 0; }
+.champ-gmao-mention { color: var(--teal-fonce); font-weight: 700; }
+.qcm-lecture { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--filet); }
+.qcm-lecture h3 { margin-bottom: 4px; }
+.qcm-item { margin: 12px 0; padding: 10px 12px; background: #f7f4ee; border-radius: 10px; border: 0; }
+.qcm-item legend { font-weight: 700; padding: 0; }
 
 .carte-fond {
   position: fixed;

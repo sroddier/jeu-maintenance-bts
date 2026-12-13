@@ -71,7 +71,7 @@ describe("justesse des indicateurs", () => {
 });
 
 function bilan(tour: number, champs: ChampCalcul[]): PartieN2["bilansClos"][number] {
-  return { tour, tr: tour * 80, photo: photoExerciceLigne(), champs };
+  return { tour, tr: tour * 80, photo: photoExerciceLigne(), champs, qcm: [] };
 }
 
 describe("badges et bilan du niveau 2", () => {
