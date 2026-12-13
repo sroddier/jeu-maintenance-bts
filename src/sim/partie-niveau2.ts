@@ -42,6 +42,14 @@ import {
   type IdFormation,
 } from "./formations-n2";
 import {
+  MINI_DEFIS,
+  competencesInitiales,
+  competencesValides,
+  defiParId,
+  defiPropose,
+  type EtatCompetences,
+} from "./competences-n2";
+import {
   PENALITE_DIAGNOSTIC_H,
   designationMode,
   diagnosticActif,
@@ -125,6 +133,11 @@ export interface PanneN2 {
   pieces: PieceTiree[];
   /** Null avant la semaine 4, ou sur une sauvegarde d'avant le diagnostic. */
   diagnostic: EtatDiagnostic | null;
+  /** Mini-défi proposé pour cette panne. Clos quand il est réussi ou après deux erreurs. */
+  defiId: string | null;
+  defiClos: boolean;
+  defiEssais: number;
+  defiMessage: string | null;
 }
 
 export interface DiffereN2 {
@@ -197,6 +210,7 @@ export type DecisionN2 =
   | { type: "quete"; reponses: [string, string] | null }
   | { type: "lire" }
   | { type: "diagnostic"; famille?: FamilleDiagnostic; mode?: string }
+  | { type: "mini-defi"; reponse: string }
   | { type: "intervention"; choix: ChoixN2 }
   | { type: "saisie"; valeurs: Record<string, string>; qcm?: Record<string, string> }
   | { type: "tour-suivant" }
@@ -257,6 +271,8 @@ export interface PartieN2 {
   formations: EtatFormations;
   /** Preuves de calcul déjà faites. Remises à zéro à chaque partie, avec les QCM des bilans. */
   preuves: EtatPreuves;
+  /** Jauges et mini-défis. Remis à zéro à chaque partie. Aucun effet sur la note. */
+  competences: EtatCompetences;
   erreur: string | null;
 }
 
@@ -325,6 +341,7 @@ export function demarrerNiveau2(seedLabel: string, pseudo: string): PartieN2 {
     journal: [],
     formations: etatFormationsInitial(),
     preuves: { faites: [] },
+    competences: competencesInitiales(),
     erreur: null,
   };
 }
@@ -343,6 +360,8 @@ export function appliquerNiveau2(partie: PartieN2, decision: DecisionN2, journal
       return appliquerLire(p, decision, journaliser);
     case "diagnostic":
       return appliquerDiagnostic(p, decision, journaliser);
+    case "mini-defi":
+      return appliquerMiniDefi(p, decision, journaliser);
     case "intervention":
       return appliquerIntervention(p, decision.choix, decision, journaliser);
     case "saisie":
@@ -436,6 +455,7 @@ export function politiqueReferenceN2(p: PartieN2): DecisionN2 {
       if (p.panne.diagnostic.etape === "famille") return { type: "diagnostic", famille: fiche.famille };
       return { type: "diagnostic", mode: fiche.modeId };
     }
+    if (p.panne.defiId && !p.panne.defiClos) return { type: "mini-defi", reponse: defiParId(p.panne.defiId).reponse };
     return { type: "intervention", choix: choixReference(p) };
   }
   if (p.phase === "bilan" && p.bilan && bilanIncomplet(p.bilan)) {
@@ -699,6 +719,10 @@ function appliquerIntervention(p: PartieN2, choix: ChoixN2, decision: DecisionN2
   }
   if (p.panne.diagnostic && p.panne.diagnostic.etape !== "resolu") {
     p.erreur = "Termine le diagnostic avant d'intervenir.";
+    return p;
+  }
+  if (p.panne.defiId && !p.panne.defiClos) {
+    p.erreur = "Termine le mini-défi avant d'intervenir.";
     return p;
   }
   const panne = p.panne;
@@ -1182,7 +1206,12 @@ function ouvrirPanne(p: PartieN2, modeId: string, rechute: boolean): void {
     tbfPrecedent: round4(Math.max(0, p.heure - p.dernierRedemarrage)),
     pieces,
     diagnostic: diagnosticActif(p.tour, modeId) ? etatDiagnosticInitial() : null,
+    defiId: defiPropose(modeId, p.competences.defis),
+    defiClos: false,
+    defiEssais: 0,
+    defiMessage: null,
   };
+  if (!p.panne.defiId) p.panne.defiClos = true;
   const visible = p.panne.diagnostic
     ? `${quand(p.heure)} — panne sur ${nomCourt(fiche.eqId)}. Les symptômes sont à identifier avant d'intervenir. La ligne s'arrête.`
     : rechute
@@ -1368,8 +1397,22 @@ export function restaurerPartieN2(lu: PartieN2): PartieN2 {
     qcm: (bilan.qcm ?? []).flatMap(qcmCharge),
     champs: bilan.champs.map(champCharge),
   }));
-  if (p.panne) p.panne = { ...p.panne, diagnostic: normaliserDiagnostic(p.panne.diagnostic) };
+  if (p.panne) p.panne = normaliserPanne(p.panne);
+  p.competences = competencesValides(p.competences) ? { ...p.competences, defis: [...p.competences.defis] } : competencesInitiales();
   return p;
+}
+
+function normaliserPanne(panne: PanneN2): PanneN2 {
+  const brut = typeof panne.defiId === "string" ? panne.defiId : null;
+  const defiId = brut && MINI_DEFIS.some((item) => item.id === brut) ? brut : null;
+  return {
+    ...panne,
+    diagnostic: normaliserDiagnostic(panne.diagnostic),
+    defiId,
+    defiClos: panne.defiClos === true || defiId === null,
+    defiEssais: typeof panne.defiEssais === "number" ? panne.defiEssais : 0,
+    defiMessage: typeof panne.defiMessage === "string" ? panne.defiMessage : null,
+  };
 }
 
 function normaliserDiagnostic(diagnostic: EtatDiagnostic | null | undefined): EtatDiagnostic | null {
@@ -1415,10 +1458,15 @@ function appliquerDiagnostic(p: PartieN2, decision: Extract<DecisionN2, { type: 
     p.erreur = "Choisis le mode de défaillance.";
     return p;
   } else if (decision.mode === p.panne.modeId) {
+    const juste = !diagnostic.erreur;
     diagnostic.etape = "resolu";
     diagnostic.message = diagnostic.erreur
       ? `Mode juste. +${formatHeures(PENALITE_DIAGNOSTIC_H)} de détection : le temps d'arrêt et le MDT augmentent, pas la réparation active. La note ne change pas.`
       : "Diagnostic juste du premier coup. Aucun temps ajouté.";
+    if (juste) {
+      if (fiche.famille === "electrique") p.competences.diagnosticsElec += 1;
+      else p.competences.diagnosticsMeca += 1;
+    }
   } else {
     diagnostic.essaisMode += 1;
     diagnostic.erreur = true;
@@ -1426,6 +1474,33 @@ function appliquerDiagnostic(p: PartieN2, decision: Extract<DecisionN2, { type: 
     if (diagnostic.essaisMode >= 2) {
       diagnostic.etape = "resolu";
       diagnostic.message = `${fiche.indiceMode} Mode retenu : ${designationMode(p.panne.modeId)}. +${formatHeures(PENALITE_DIAGNOSTIC_H)} de détection, sans changer la réparation active ni la note.`;
+    }
+  }
+  if (journaliser) p.journal.push(structuredClone(decision));
+  return p;
+}
+
+function appliquerMiniDefi(p: PartieN2, decision: Extract<DecisionN2, { type: "mini-defi" }>, journaliser: boolean): PartieN2 {
+  if (p.phase !== "intervenir" || !p.panne?.defiId || p.panne.defiClos) {
+    p.erreur = "Aucun mini-défi en cours.";
+    return p;
+  }
+  if (p.panne.diagnostic && p.panne.diagnostic.etape !== "resolu") {
+    p.erreur = "Termine le diagnostic avant le mini-défi.";
+    return p;
+  }
+  const defi = defiParId(p.panne.defiId);
+  if (decision.reponse === defi.reponse) {
+    if (!p.competences.defis.includes(defi.id)) p.competences.defis.push(defi.id);
+    p.panne.defiClos = true;
+    p.panne.defiMessage = "Mini-défi réussi. La jauge avance. La note et les durées ne changent pas.";
+  } else {
+    p.panne.defiEssais += 1;
+    if (p.panne.defiEssais >= 2) {
+      p.panne.defiClos = true;
+      p.panne.defiMessage = defi.correction;
+    } else {
+      p.panne.defiMessage = defi.indice;
     }
   }
   if (journaliser) p.journal.push(structuredClone(decision));

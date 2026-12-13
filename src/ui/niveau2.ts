@@ -19,6 +19,7 @@ import {
 import { queteParId } from "../sim/quetes";
 import { creditCalcul, evaluerCalcul, MENTION_PREUVE_GMAO, type ChampCalcul } from "../sim/saisie-niveau2";
 import { type QcmLecture } from "../sim/lecture-qcm";
+import { defiParId, texteAffectation } from "../sim/competences-n2";
 import {
   choixDiagnostic,
   cleMelangeDiagnostic,
@@ -152,7 +153,7 @@ export function pageNiveau2(): string {
       ${pas()}
       ${htmlFormation(partie.tour, partie.formations.badges.length)}
       ${magasin ? magasinHtml() : ""}
-      ${carte ? htmlCarte(partie.pseudo, partie.formations) : ""}
+      ${carte ? htmlCarte(partie.pseudo, partie.formations, partie.competences, partie.debloques) : ""}
     </main>`;
   }
   if (partie.phase === "termine") return pageFin();
@@ -164,7 +165,7 @@ export function pageNiveau2(): string {
     ${tableau()}
     ${zone()}
     ${magasin ? magasinHtml() : ""}
-    ${carte ? htmlCarte(partie.pseudo, partie.formations) : ""}
+    ${carte ? htmlCarte(partie.pseudo, partie.formations, partie.competences, partie.debloques) : ""}
   </main>`;
 }
 
@@ -321,6 +322,15 @@ export function submitNiveau2(form: HTMLFormElement): boolean {
       return true;
     }
     agir({ type: "diagnostic", mode: retenu });
+    return true;
+  }
+  if (kind === "n2-mini-defi" && partie?.panne) {
+    const reponse = String(data.get("reponse") ?? "");
+    if (!reponse) {
+      flash = "Choisis une réponse.";
+      return true;
+    }
+    agir({ type: "mini-defi", reponse });
     return true;
   }
   if (kind === "n2-saisie" && partie?.bilan) {
@@ -596,9 +606,41 @@ function mentionDiagnostic(diagnostic: EtatDiagnostic | null): string {
   return `<p class="ok">Diagnostic juste du premier coup. Aucun temps ajouté.</p>`;
 }
 
+function ecranMiniDefi(): string {
+  if (!partie?.panne?.defiId) return "";
+  const defi = defiParId(partie.panne.defiId);
+  const message = partie.panne.defiMessage
+    ? `<p class="${partie.panne.defiEssais > 0 && !partie.panne.defiClos ? "alerte" : "ok"}">${esc(partie.panne.defiMessage)}</p>`
+    : "";
+  const choix = defi.choix
+    .map(
+      (item) =>
+        `<label class="ligne"><input type="radio" name="reponse" value="${esc(item.id)}" required><span>${esc(item.texte)}</span></label>`,
+    )
+    .join("");
+  return `<section class="carte"><h2>${esc(defi.titre)}</h2>
+    <p>${esc(defi.enonce)}</p>
+    <form data-form="n2-mini-defi">
+      <fieldset><legend>${defi.domaine === "electrique" ? "Électricité" : "Mécanique"}</legend>${choix}</fieldset>
+      ${message}
+      <p class="muted">Réussi, le mini-défi fait monter la jauge. Il ne change ni la note, ni les durées. La première erreur explique, la deuxième donne la réponse.</p>
+      <div class="actions"><button type="submit">Vérifier le mini-défi</button></div>
+    </form>
+  </section>`;
+}
+
+function bandeauAffectation(specialite: "mecanique" | "electrique", brouillonCourant: BrouillonAction): string {
+  if (brouillonCourant.intervenant !== "interne") return "";
+  const texte = texteAffectation(specialite, brouillonCourant.techniciens);
+  if (!texte) return "";
+  const classe = texte === "spécialiste" ? "ok" : "alerte";
+  return `<p class="bandeau-affect ${classe}">${esc(texte)}</p>`;
+}
+
 function ecranIntervenir(): string {
   if (!partie?.panne) return "";
   if (partie.panne.diagnostic && partie.panne.diagnostic.etape !== "resolu") return ecranDiagnostic();
+  if (partie.panne.defiId && !partie.panne.defiClos) return ecranMiniDefi();
   preparerBrouillon();
   const panne = partie.panne;
   const mode = usine.equipements.flatMap((eq) => eq.modes).find((item) => item.id_mode === panne.modeId);
@@ -627,6 +669,7 @@ function ecranIntervenir(): string {
   const depasse = devis?.achat?.lignes.some((ligne) => ligne.depasse) ?? false;
   return `<section class="grille deux"><div class="carte">
       <h2>${panne.rechute ? "La panne revient" : "Panne"} · ${esc(panne.eqId)}</h2>
+      ${panne.defiMessage ? `<p class="${panne.defiMessage.startsWith("Mini-défi réussi") ? "ok" : "alerte"}">${esc(panne.defiMessage)}</p>` : ""}
       <p><strong>${esc(mode.designation)}</strong> · ${esc(mode.id_mode)}<br>${esc(libelleHoraire(panne.heure, heuresParSemaine()))}</p>
       <p>Détection ${formatHeures(partie.panne.detection + supplementDiagnostic(partie.panne.diagnostic))} · réparation estimée ${formatHeures(panne.reparation)} · remise ${formatHeures(panne.remise)}.</p>
       ${mentionDiagnostic(partie.panne.diagnostic)}
@@ -646,6 +689,7 @@ function ecranIntervenir(): string {
           ${radio("intervenant", "interne", "Interne", verrous.length > 0)}
           ${radio("intervenant", "sous_traitance", `Sous-traitance · ${formatEuros(usine.couts.sous_traitance_eur_par_h)}/h + ${formatEuros(usine.couts.sous_traitance_deplacement_eur)}`)}
           ${techs}
+          ${bandeauAffectation(mode.specialite, brouillon)}
         </fieldset>
         ${panne.pieces.length && brouillon.nature === "curatif" ? blocAppro(panne.pieces[0]?.ref ?? "") : ""}
         ${brouillon.nature === "palliatif" ? `<label class="ligne"><input type="checkbox" name="curatifDiffere" ${brouillon.curatifDiffere ? "checked" : ""}> Curatif différé samedi</label>` : ""}
@@ -696,7 +740,7 @@ function pageFin(): string {
     </div>
     <p class="muted">L'export CSV reste disponible. La note garde la meilleure des deux premières tentatives.</p>
     ${statutScore ? `<p class="muted">${esc(statutScore)}</p>` : ""}
-    ${carte && partie ? htmlCarte(partie.pseudo, partie.formations) : ""}
+    ${carte && partie ? htmlCarte(partie.pseudo, partie.formations, partie.competences, partie.debloques) : ""}
     <div class="actions">
       <button type="button" data-action="export-n2">Exporter le CSV</button>
       <button type="button" class="secondaire" data-action="rejouer-n2">Rejouer cette graine</button>
@@ -717,7 +761,7 @@ function pageExercice(): string {
     <p class="muted">Ai et A_ligne à ±0,1 point (la valeur exacte et l'arrondi au dixième passent). Ao, Do, Tp, Tq et TRS à ±0,05 point. A_ligne attendue 80 %, TRS 66,15 %.</p>
     ${fini ? `<p class="ok">${formatNombre(credit, 1)} / ${exercice.champs.length} au barème des essais.</p>${champsHtml(exercice.champs, true)}` : `<form data-form="n2-exercice">${champsHtml(exercice.champs, false)}<div class="actions"><button type="submit">Vérifier</button></div></form>`}
     <div class="actions"><button type="button" class="secondaire" data-action="accueil">Retour</button></div>
-    ${carte && partie ? htmlCarte(partie.pseudo, partie.formations) : ""}
+    ${carte && partie ? htmlCarte(partie.pseudo, partie.formations, partie.competences, partie.debloques) : ""}
   </section></main>`;
 }
 
