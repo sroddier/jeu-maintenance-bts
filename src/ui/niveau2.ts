@@ -17,8 +17,18 @@ import {
   type PartieN2,
 } from "../sim/partie-niveau2";
 import { queteParId } from "../sim/quetes";
-import { type QcmLecture } from "../sim/lecture-qcm";
 import { creditCalcul, evaluerCalcul, MENTION_PREUVE_GMAO, type ChampCalcul } from "../sim/saisie-niveau2";
+import { type QcmLecture } from "../sim/lecture-qcm";
+import {
+  choixDiagnostic,
+  cleMelangeDiagnostic,
+  ficheDiagnostic,
+  libelleFamille,
+  supplementDiagnostic,
+  PENALITE_DIAGNOSTIC_H,
+  type EtatDiagnostic,
+  type FamilleDiagnostic,
+} from "../sim/diagnostic-n2";
 import { depannageAutorise, heuresParSemaine, pieceParRef, regleDepannage, usine } from "../sim/usine";
 import { urlPublic } from "../narration/images";
 import { carteVisiteClient } from "../narration/visite";
@@ -288,6 +298,31 @@ export function submitNiveau2(form: HTMLFormElement): boolean {
     agir({ type: "intervention", choix });
     return true;
   }
+  if (kind === "n2-diagnostic" && partie?.panne) {
+    const famille = String(data.get("famille") ?? "");
+    const mode = String(data.get("mode") ?? "");
+    if (partie.panne.diagnostic?.etape === "famille") {
+      if (famille !== "mecanique" && famille !== "electrique") {
+        flash = "Choisis la famille : mécanique ou électricité.";
+        return true;
+      }
+      agir({ type: "diagnostic", famille: famille as FamilleDiagnostic });
+      return true;
+    }
+    if (!mode) {
+      flash = "Choisis le mode de défaillance.";
+      return true;
+    }
+    const index = Number(mode);
+    const choix = choixDiagnostic(partie.panne.modeId, cleMelangeDiagnostic(partie.seedLabel, partie.panne.modeId, partie.panne.heure));
+    const retenu = choix[index]?.id;
+    if (!retenu) {
+      flash = "Choisis le mode de défaillance.";
+      return true;
+    }
+    agir({ type: "diagnostic", mode: retenu });
+    return true;
+  }
   if (kind === "n2-saisie" && partie?.bilan) {
     const valeurs: Record<string, string> = {};
     for (const champ of partie.bilan.champs) if (!champ.resolu) valeurs[champ.id] = String(data.get(champ.id) ?? "");
@@ -512,8 +547,58 @@ function ecranEvenements(): string {
   </section>`;
 }
 
+function ecranDiagnostic(): string {
+  if (!partie?.panne) return "";
+  const panne = partie.panne;
+  const diagnostic = panne.diagnostic;
+  if (!diagnostic || diagnostic.etape === "resolu") return "";
+  const fiche = ficheDiagnostic(panne.modeId);
+  const negatif = diagnostic.erreur && !(diagnostic.message ?? "").startsWith("Famille juste");
+  const message = diagnostic.message ? `<p class="${negatif ? "alerte" : "ok"}">${esc(diagnostic.message)}</p>` : "";
+  const corps = diagnostic.etape === "famille" ? radiosFamille() : radiosMode(panne);
+  return `<section class="carte"><h2>Diagnostic · ${esc(nom(panne.eqId))}</h2>
+    <p>${esc(libelleHoraire(panne.heure, heuresParSemaine()))}. La ligne est arrêtée. Le code de mode n'est pas affiché : pars des symptômes.</p>
+    <p><strong>${esc(fiche.symptomes)}</strong></p>
+    <form data-form="n2-diagnostic">
+      ${corps}
+      ${message}
+      <p class="muted">Une erreur, sur la famille ou sur le mode, ajoute ${formatHeures(PENALITE_DIAGNOSTIC_H)} de détection pour cette panne, pas davantage. La réparation active et la note ne changent pas. La première erreur explique, la deuxième donne le diagnostic.</p>
+      <div class="actions"><button type="submit">Vérifier le diagnostic</button></div>
+    </form>
+  </section>`;
+}
+
+function radiosFamille(): string {
+  return `<fieldset><legend>Famille</legend>
+    ${radioDiagnostic("famille", "mecanique", "Mécanique")}
+    ${radioDiagnostic("famille", "electrique", "Électricité")}
+  </fieldset>`;
+}
+
+function radiosMode(panne: NonNullable<PartieN2["panne"]>): string {
+  const choix = choixDiagnostic(panne.modeId, cleMelangeDiagnostic(partie?.seedLabel ?? "", panne.modeId, panne.heure));
+  const lignes = choix.map((item, index) => radioDiagnostic("mode", String(index), item.texte)).join("");
+  return `<fieldset><legend>Mode de défaillance</legend>
+    <p class="muted">Famille retenue : ${esc(libelleFamille(ficheDiagnostic(panne.modeId).famille))}. Trois hypothèses.</p>
+    ${lignes}
+  </fieldset>`;
+}
+
+function radioDiagnostic(nomChamp: string, valeur: string, titre: string): string {
+  return `<label class="ligne"><input type="radio" name="${nomChamp}" value="${esc(valeur)}" required><span>${esc(titre)}</span></label>`;
+}
+
+function mentionDiagnostic(diagnostic: EtatDiagnostic | null): string {
+  if (!diagnostic) return "";
+  if (diagnostic.erreur) {
+    return `<p class="alerte">Diagnostic : +${formatHeures(PENALITE_DIAGNOSTIC_H)} sur la détection. Le temps d'arrêt et le MDT augmentent. La réparation active et la note ne changent pas.</p>`;
+  }
+  return `<p class="ok">Diagnostic juste du premier coup. Aucun temps ajouté.</p>`;
+}
+
 function ecranIntervenir(): string {
   if (!partie?.panne) return "";
+  if (partie.panne.diagnostic && partie.panne.diagnostic.etape !== "resolu") return ecranDiagnostic();
   preparerBrouillon();
   const panne = partie.panne;
   const mode = usine.equipements.flatMap((eq) => eq.modes).find((item) => item.id_mode === panne.modeId);
@@ -543,7 +628,8 @@ function ecranIntervenir(): string {
   return `<section class="grille deux"><div class="carte">
       <h2>${panne.rechute ? "La panne revient" : "Panne"} · ${esc(panne.eqId)}</h2>
       <p><strong>${esc(mode.designation)}</strong> · ${esc(mode.id_mode)}<br>${esc(libelleHoraire(panne.heure, heuresParSemaine()))}</p>
-      <p>Détection ${formatHeures(panne.detection)} · réparation estimée ${formatHeures(panne.reparation)} · remise ${formatHeures(panne.remise)}.</p>
+      <p>Détection ${formatHeures(partie.panne.detection + supplementDiagnostic(partie.panne.diagnostic))} · réparation estimée ${formatHeures(panne.reparation)} · remise ${formatHeures(panne.remise)}.</p>
+      ${mentionDiagnostic(partie.panne.diagnostic)}
       <p>Pièces : ${esc(pieces)}.</p>
       ${verrous.length ? `<p class="alerte">Outil obligatoire verrouillé : ${esc(verrous.join(", "))}. L'interne est interdit, y compris le dépannage. La sous-traitance reste possible.</p>` : ""}
       ${confort ? `<p class="alerte">Outil de confort absent : +50 % sur la réparation active, pas sur le dépannage.</p>` : ""}

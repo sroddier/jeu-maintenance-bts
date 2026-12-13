@@ -1,6 +1,6 @@
 import { graineConsommation, tirerConsommation, type PieceTiree } from "./consommation";
 import { calculerCout, type DetailCout, type PieceFacturee } from "./couts";
-import { formatEuros, libelleHoraire } from "./format";
+import { formatEuros, formatHeures, libelleHoraire } from "./format";
 import { tirageDureesCuratives, tirageRenouvellement, tirageReparationMinimale } from "./fiabilite";
 import { aoGoulot, ORDRE_LIGNE, photoLigne, type EvenementPhoto, type PhotoLigne } from "./ligne-n2";
 import { rebutsCuratif } from "./niveau1";
@@ -41,6 +41,17 @@ import {
   type EtatFormations,
   type IdFormation,
 } from "./formations-n2";
+import {
+  PENALITE_DIAGNOSTIC_H,
+  designationMode,
+  diagnosticActif,
+  etatDiagnosticInitial,
+  ficheDiagnostic,
+  libelleFamille,
+  supplementDiagnostic,
+  type EtatDiagnostic,
+  type FamilleDiagnostic,
+} from "./diagnostic-n2";
 import {
   correctionQcm,
   creditQcm,
@@ -112,6 +123,8 @@ export interface PanneN2 {
   rechute: boolean;
   tbfPrecedent: number;
   pieces: PieceTiree[];
+  /** Null avant la semaine 4, ou sur une sauvegarde d'avant le diagnostic. */
+  diagnostic: EtatDiagnostic | null;
 }
 
 export interface DiffereN2 {
@@ -183,6 +196,7 @@ export type DecisionN2 =
   | { type: "planning"; commandes: LigneAchat[]; demandes: DemandeDepassement[] }
   | { type: "quete"; reponses: [string, string] | null }
   | { type: "lire" }
+  | { type: "diagnostic"; famille?: FamilleDiagnostic; mode?: string }
   | { type: "intervention"; choix: ChoixN2 }
   | { type: "saisie"; valeurs: Record<string, string>; qcm?: Record<string, string> }
   | { type: "tour-suivant" }
@@ -327,6 +341,8 @@ export function appliquerNiveau2(partie: PartieN2, decision: DecisionN2, journal
       return appliquerQuete(p, decision, journaliser);
     case "lire":
       return appliquerLire(p, decision, journaliser);
+    case "diagnostic":
+      return appliquerDiagnostic(p, decision, journaliser);
     case "intervention":
       return appliquerIntervention(p, decision.choix, decision, journaliser);
     case "saisie":
@@ -414,7 +430,14 @@ export function politiqueReferenceN2(p: PartieN2): DecisionN2 {
     return { type: "quete", reponses: [quete.questions[0].bonne, quete.questions[1].bonne] };
   }
   if (p.phase === "evenements") return { type: "lire" };
-  if (p.phase === "intervenir" && p.panne) return { type: "intervention", choix: choixReference(p) };
+  if (p.phase === "intervenir" && p.panne) {
+    if (p.panne.diagnostic && p.panne.diagnostic.etape !== "resolu") {
+      const fiche = ficheDiagnostic(p.panne.modeId);
+      if (p.panne.diagnostic.etape === "famille") return { type: "diagnostic", famille: fiche.famille };
+      return { type: "diagnostic", mode: fiche.modeId };
+    }
+    return { type: "intervention", choix: choixReference(p) };
+  }
   if (p.phase === "bilan" && p.bilan && bilanIncomplet(p.bilan)) {
     const valeurs: Record<string, string> = {};
     for (const champ of p.bilan.champs) if (!champ.resolu) valeurs[champ.id] = String(champ.attendu);
@@ -483,7 +506,7 @@ export function devisInterventionN2(p: PartieN2, choix: ChoixN2): DevisN2 {
   }
   if (choix.intervenant === "sous_traitance") attente = Math.max(attente, usine.couts.sous_traitance_delai_arrivee_h);
   const cout = chiffrer(fiche.eqId, p.panne, {
-    detection: p.panne.detection,
+    detection: detectionPanne(p.panne),
     attente,
     reparation,
     remise: p.panne.remise,
@@ -674,6 +697,10 @@ function appliquerIntervention(p: PartieN2, choix: ChoixN2, decision: DecisionN2
     p.erreur = "Aucune intervention en cours.";
     return p;
   }
+  if (p.panne.diagnostic && p.panne.diagnostic.etape !== "resolu") {
+    p.erreur = "Termine le diagnostic avant d'intervenir.";
+    return p;
+  }
   const panne = p.panne;
   const fiche = ficheMode(panne.modeId);
   const mode = fiche.mode;
@@ -743,7 +770,7 @@ function appliquerIntervention(p: PartieN2, choix: ChoixN2, decision: DecisionN2
     pieces = piecesPanne.map((piece) => ({ ref: piece.ref, quantite: piece.quantite, prixUnitaire: prixMoyen(p, piece.ref, piece.quantite) }));
   }
   const chiffre = chiffrer(fiche.eqId, panne, {
-    detection: panne.detection,
+    detection: detectionPanne(panne),
     attente,
     reparation,
     remise: panne.remise,
@@ -1154,14 +1181,14 @@ function ouvrirPanne(p: PartieN2, modeId: string, rechute: boolean): void {
     rechute,
     tbfPrecedent: round4(Math.max(0, p.heure - p.dernierRedemarrage)),
     pieces,
+    diagnostic: diagnosticActif(p.tour, modeId) ? etatDiagnosticInitial() : null,
   };
-  p.recit.push({
-    tour: p.tour,
-    heure: p.heure,
-    texte: rechute
+  const visible = p.panne.diagnostic
+    ? `${quand(p.heure)} — panne sur ${nomCourt(fiche.eqId)}. Les symptômes sont à identifier avant d'intervenir. La ligne s'arrête.`
+    : rechute
       ? `${quand(p.heure)} — la panne revient (${fiche.mode.designation}). La ligne s'arrête.`
-      : `${quand(p.heure)} — ${fiche.eqId} · ${fiche.mode.designation}. La ligne s'arrête.`,
-  });
+      : `${quand(p.heure)} — ${fiche.eqId} · ${fiche.mode.designation}. La ligne s'arrête.`;
+  p.recit.push({ tour: p.tour, heure: p.heure, texte: visible });
 }
 
 function cloturerSamedi(p: PartieN2): void {
@@ -1341,6 +1368,67 @@ export function restaurerPartieN2(lu: PartieN2): PartieN2 {
     qcm: (bilan.qcm ?? []).flatMap(qcmCharge),
     champs: bilan.champs.map(champCharge),
   }));
+  if (p.panne) p.panne = { ...p.panne, diagnostic: normaliserDiagnostic(p.panne.diagnostic) };
+  return p;
+}
+
+function normaliserDiagnostic(diagnostic: EtatDiagnostic | null | undefined): EtatDiagnostic | null {
+  if (!diagnostic || (diagnostic.etape !== "famille" && diagnostic.etape !== "mode" && diagnostic.etape !== "resolu")) return null;
+  return {
+    etape: diagnostic.etape,
+    essaisFamille: typeof diagnostic.essaisFamille === "number" ? diagnostic.essaisFamille : 0,
+    essaisMode: typeof diagnostic.essaisMode === "number" ? diagnostic.essaisMode : 0,
+    erreur: diagnostic.erreur === true,
+    message: typeof diagnostic.message === "string" ? diagnostic.message : null,
+  };
+}
+
+function detectionPanne(panne: PanneN2): number {
+  return round4(panne.detection + supplementDiagnostic(panne.diagnostic));
+}
+
+function appliquerDiagnostic(p: PartieN2, decision: Extract<DecisionN2, { type: "diagnostic" }>, journaliser: boolean): PartieN2 {
+  if (p.phase !== "intervenir" || !p.panne?.diagnostic || p.panne.diagnostic.etape === "resolu") {
+    p.erreur = "Aucun diagnostic en cours.";
+    return p;
+  }
+  const diagnostic = p.panne.diagnostic;
+  const fiche = ficheDiagnostic(p.panne.modeId);
+  if (diagnostic.etape === "famille") {
+    if (decision.famille !== "mecanique" && decision.famille !== "electrique") {
+      p.erreur = "Choisis la famille : mécanique ou électricité.";
+      return p;
+    }
+    if (decision.famille === fiche.famille) {
+      diagnostic.etape = "mode";
+      diagnostic.message = "Famille juste.";
+    } else {
+      diagnostic.essaisFamille += 1;
+      diagnostic.erreur = true;
+      diagnostic.message = fiche.indiceFamille;
+      if (diagnostic.essaisFamille >= 2) {
+        diagnostic.etape = "mode";
+        diagnostic.message = `${fiche.indiceFamille} Famille retenue : ${libelleFamille(fiche.famille)}.`;
+      }
+    }
+  } else if (typeof decision.mode !== "string" || decision.mode === "") {
+    p.erreur = "Choisis le mode de défaillance.";
+    return p;
+  } else if (decision.mode === p.panne.modeId) {
+    diagnostic.etape = "resolu";
+    diagnostic.message = diagnostic.erreur
+      ? `Mode juste. +${formatHeures(PENALITE_DIAGNOSTIC_H)} de détection : le temps d'arrêt et le MDT augmentent, pas la réparation active. La note ne change pas.`
+      : "Diagnostic juste du premier coup. Aucun temps ajouté.";
+  } else {
+    diagnostic.essaisMode += 1;
+    diagnostic.erreur = true;
+    diagnostic.message = fiche.indiceMode;
+    if (diagnostic.essaisMode >= 2) {
+      diagnostic.etape = "resolu";
+      diagnostic.message = `${fiche.indiceMode} Mode retenu : ${designationMode(p.panne.modeId)}. +${formatHeures(PENALITE_DIAGNOSTIC_H)} de détection, sans changer la réparation active ni la note.`;
+    }
+  }
+  if (journaliser) p.journal.push(structuredClone(decision));
   return p;
 }
 
