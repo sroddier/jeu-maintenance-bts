@@ -43,6 +43,17 @@ import {
   submitNiveau2,
   surfaceNiveau2,
 } from "./niveau2";
+import {
+  brancherDessinNiveau3,
+  changeNiveau3,
+  clicNiveau3,
+  commencerNiveau3,
+  lireSauvegardeNiveau3,
+  pageNiveau3,
+  quitterNiveau3,
+  submitNiveau3,
+  surfaceNiveau3,
+} from "./niveau3";
 import { ouvrirInventaire } from "./panneau-inventaire";
 import { QUANTITE_MAX, QUANTITE_MIN, bornerQuantite, filtrerChiffres } from "./quantite";
 import { URL_ENVOI_SCORES } from "../online/config";
@@ -84,10 +95,12 @@ export function monter(element: HTMLElement): void {
   racine.addEventListener("focusin", onFocusQuantite);
   racine.addEventListener("input", onSaisieQuantite);
   racine.addEventListener("change", onChange);
+  document.addEventListener("keydown", onKeydownN3);
   const seed = seedDansUrl();
   if (seed) ecrireSeed(seed);
   installerNarration();
   brancherDessinNiveau2(() => dessiner());
+  brancherDessinNiveau3(() => dessiner());
   dessiner();
   try {
     void renvoyerFile(clientFeuille(), stockageNavigateur())
@@ -119,6 +132,7 @@ function dessiner(): void {
 
 function commencer(seed: string, pseudo: string): void {
   quitterNiveau2();
+  quitterNiveau3();
   const stockage = stockageNavigateur();
   memoriserPseudo(stockage, pseudo);
   nouvelIdPartie(stockage);
@@ -179,6 +193,7 @@ function lienProf(): string {
 }
 
 function page(): string {
+  if (surfaceNiveau3() !== "off") return pageNiveau3();
   if (surfaceNiveau2() !== "off") return pageNiveau2();
   return `${bandeau()}${ecran === "accueil" ? accueil() : ecran === "exercice" ? ecranExercice() : ecranJeu()}`;
 }
@@ -219,11 +234,13 @@ function accueil(): string {
         <fieldset><legend>Niveau</legend>
           <label class="ligne"><input type="radio" name="niveau" value="1" checked> <span>Niveau 1 — la remplisseuse</span></label>
           <label class="ligne"><input type="radio" name="niveau" value="2"> <span>Niveau 2 — la ligne et son goulot</span></label>
+          <label class="ligne"><input type="radio" name="niveau" value="3"> <span>Niveau 3 — piloter avant que ça casse</span></label>
         </fieldset>
         <div class="actions"><button type="submit">Commencer la semaine 1</button></div>
       </form>
     </section>
     ${carteNiveau2()}
+    ${carteNiveau3()}
     ${
       sauvegarde
         ? `<section class="carte"><h2>Partie en cours sur cet ordinateur</h2>
@@ -634,11 +651,25 @@ function onSubmit(event: Event): void {
     if (data.get("niveau") === "2") {
       partie = null;
       ecran = "jeu";
+      quitterNiveau3();
       commencerNiveau2(seed, pseudo);
       dessiner();
       return;
     }
+    if (data.get("niveau") === "3") {
+      partie = null;
+      ecran = "jeu";
+      quitterNiveau2();
+      commencerNiveau3(seed, pseudo);
+      dessiner();
+      return;
+    }
     commencer(seed, pseudo);
+    return;
+  }
+  if (form.dataset.form?.startsWith("n3-")) {
+    submitNiveau3(form);
+    dessiner();
     return;
   }
   if (form.dataset.form?.startsWith("n2-")) {
@@ -689,6 +720,11 @@ function onFocusQuantite(event: Event): void {
 }
 
 function onSaisieQuantite(event: Event): void {
+  const cible = event.target;
+  if (cible instanceof HTMLElement && surfaceNiveau3() !== "off" && cible instanceof HTMLInputElement && cible.dataset.pc) {
+    changeNiveau3(cible);
+    return;
+  }
   const input = event.target;
   if (!(input instanceof HTMLInputElement) || !input.closest("[data-qte]")) return;
   const chiffres = filtrerChiffres(input.value);
@@ -747,6 +783,12 @@ function onClick(event: Event): void {
   }
   const bouton = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
   if (!bouton) return;
+  if (bouton.dataset.action === "reprendre-n3" || bouton.dataset.action === "oublier-n3") quitterNiveau2();
+  if (bouton.dataset.action === "reprendre-n2" || bouton.dataset.action === "oublier-n2") quitterNiveau3();
+  if (clicNiveau3(bouton)) {
+    dessiner();
+    return;
+  }
   if (clicNiveau2(bouton)) {
     dessiner();
     return;
@@ -766,6 +808,7 @@ function onClick(event: Event): void {
   }
   if (action === "accueil") {
     quitterNiveau2();
+    quitterNiveau3();
     ecran = "accueil";
     flash = "";
     dessiner();
@@ -788,7 +831,22 @@ function onClick(event: Event): void {
   }
 }
 
+function onKeydownN3(event: KeyboardEvent): void {
+  if (event.key !== "Escape" || surfaceNiveau3() === "off") return;
+  const fermer = racine.querySelector<HTMLElement>("[data-action='fermer-carte'], [data-action='fermer-inventaire']");
+  if (!fermer) return;
+  event.preventDefault();
+  fermer.click();
+}
+
 function onChange(event: Event): void {
+  const cible = event.target;
+  if (cible instanceof HTMLElement && surfaceNiveau3() !== "off" && changeNiveau3(cible)) {
+    const formN3 = cible.closest("form");
+    if (formN3?.dataset.form === "n3-planning") return;
+    dessiner();
+    return;
+  }
   const form = (event.target as HTMLElement).closest("form");
   if (form && changeNiveau2(form)) {
     dessiner();
@@ -937,6 +995,17 @@ function carteNiveau2(): string {
     <div class="actions">
       <button type="button" data-action="reprendre-n2">Reprendre le niveau 2</button>
       <button type="button" class="secondaire" data-action="oublier-n2">Effacer cette sauvegarde</button>
+    </div></section>`;
+}
+
+function carteNiveau3(): string {
+  const sauve = lireSauvegardeNiveau3();
+  if (!sauve) return "";
+  return `<section class="carte"><h2>Niveau 3 en cours sur cet ordinateur</h2>
+    <p>${esc(sauve.pseudo)} · graine ${esc(sauve.seedLabel)} · semaine ${sauve.tour} · ${esc(sauve.phase)}</p>
+    <div class="actions">
+      <button type="button" data-action="reprendre-n3">Reprendre le niveau 3</button>
+      <button type="button" class="secondaire" data-action="oublier-n3">Effacer cette sauvegarde</button>
     </div></section>`;
 }
 
