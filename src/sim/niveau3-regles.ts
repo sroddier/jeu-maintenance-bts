@@ -3,8 +3,8 @@
  * (durée, enveloppe, plafond, O-VIB, événements actifs).
  * Prix, délais, stocks, consommation et catalogue d'événements restent lus dans usine.json.
  *
- * Les PR suivantes brancheront ici la consignation, la surveillance vibratoire,
- * les formations F9–F11 et le barème N3, sans modifier le niveau 1 ni le niveau 2.
+ * Consignation, vibratoire, F9–F11 et barème sont dans leurs modules dédiés.
+ * Le niveau 1 et le niveau 2 restent inchangés.
  */
 import type { EvenementSpecial } from "./types";
 import { TECHNICIENS_N2, type LigneAchat, type DemandeDepassement, preparerBon, type ResultatBon } from "./niveau2-regles";
