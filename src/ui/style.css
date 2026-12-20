@@ -407,3 +407,160 @@ form[data-form^="n2-"] select {
   .carte-panneau { width: 100%; max-height: 100%; border-radius: 0; }
   .carte-badge button { width: 100%; }
 }
+
+.bandeau-critiques {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  background: var(--carte);
+  border: 1px solid var(--filet);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+.pastilles-critiques { display: flex; flex-wrap: wrap; gap: 6px; }
+.pastille-critique {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 0.82rem;
+  background: #f7f4ee;
+}
+.pastille-critique i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--vert);
+}
+.pastille-critique.orange i { background: #d0891a; }
+.pastille-critique.rouge i { background: var(--rouge); }
+.pastille-critique.orange { background: var(--ambre-fond); }
+.pastille-critique.rouge { background: var(--rouge-fond); }
+
+.synoptique-n3 {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.synoptique-n3 .machine { flex: 1 1 0; min-width: 0; }
+.synoptique-n3 .machine strong { font-size: 0.92rem; }
+.reservoir {
+  flex: 0 0 46px;
+  width: 46px;
+  min-height: 88px;
+  border: 1px solid #9dccc8;
+  border-radius: 8px;
+  background: #eef6f5;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.reservoir i {
+  display: block;
+  width: 100%;
+  background: linear-gradient(#7ec8c3, var(--teal));
+  transition: height 0.6s ease;
+  animation: remplir-reservoir 1.4s ease;
+}
+.reservoir.deborde { border-color: #e3b4b0; }
+.reservoir.deborde i { background: linear-gradient(#e7a39c, #c4493a); }
+.reservoir span {
+  position: absolute;
+  inset: auto 2px 4px;
+  text-align: center;
+  font-size: 0.68rem;
+  color: var(--marine);
+  line-height: 1.15;
+  font-weight: 700;
+}
+.reservoir.goulot {
+  background: #e7f3f2;
+  align-items: center;
+}
+.reservoir.goulot span { position: static; font-size: 0.7rem; }
+@keyframes remplir-reservoir {
+  from { height: 0; }
+}
+
+.pc-ligne {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--filet);
+}
+.pc-ligne label { display: grid; gap: 6px; }
+.pc-ligne input[type="range"] { width: 100%; min-height: 32px; }
+.pc-ligne input[type="number"] { max-width: 6rem; }
+@media (min-width: 700px) {
+  .pc-ligne { grid-template-columns: 1.4fr 1fr; align-items: center; }
+}
+
+.choix-type { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.cartes-consigne { display: grid; gap: 8px; }
+.carte-consigne {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  background: var(--carte);
+  color: var(--encre);
+  border: 1px solid var(--filet);
+}
+.carte-consigne span { color: var(--encre-douce); font-size: 0.92rem; }
+.carte-consigne.attendue { border-color: var(--teal); background: #e7f3f2; }
+.carte-consigne.faite { background: var(--vert-fond); color: var(--vert); }
+.carte-consigne:hover:not(:disabled) { background: #e7f3f2; color: var(--marine); }
+.carte-consigne:disabled { opacity: 0.7; }
+
+.courbe-vib { margin: 0; }
+.courbe-vib svg { width: 100%; height: auto; display: block; }
+.courbe-vib figcaption { color: var(--encre-douce); font-size: 0.9rem; margin-top: 6px; }
+.vib-fond { fill: #f7f4ee; }
+.vib-grille { stroke: #e0d6c6; stroke-width: 1; }
+.vib-axe { fill: var(--encre-douce); font-size: 11px; }
+.vib-axe.courant { fill: var(--marine); font-weight: 700; }
+.vib-seuil { stroke-width: 1.5; stroke-dasharray: 5 4; }
+.vib-seuil.alerte { stroke: #d0891a; }
+.vib-seuil.critique { stroke: var(--rouge); }
+.vib-seuil-lib { font-size: 11px; }
+.vib-seuil-lib.alerte { fill: #d0891a; }
+.vib-seuil-lib.critique { fill: var(--rouge); }
+.vib-trace { fill: none; stroke: var(--teal); stroke-width: 2.5; }
+.vib-point.ok { fill: var(--teal); }
+.vib-point.alerte { fill: #d0891a; }
+.vib-point.critique { fill: var(--rouge); }
+.vib-oubli line { stroke: var(--rouge); stroke-width: 2; }
+
+.carte-jauge.securite i { background: #1c6b3a; }
+.feedback-accum { margin-bottom: 12px; }
+
+form[data-form^="n3-"] input:not([type="radio"]):not([type="checkbox"]):not([type="range"]),
+form[data-form^="n3-"] select {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #c9bfb0;
+  background: white;
+}
+
+@media (max-width: 799px) {
+  .bandeau-critiques .muted { display: none; }
+  .bandeau-critiques { padding: 8px; }
+  .pastille-critique { padding: 2px 6px; font-size: 0.75rem; }
+  .synoptique-n3 { flex-direction: column; overflow: visible; }
+  .reservoir { width: 100%; min-height: 36px; flex-basis: 36px; align-items: stretch; }
+  .reservoir i { height: 100% !important; width: 40%; }
+  .reservoir span { inset: 0; display: flex; align-items: center; justify-content: center; }
+  .table-wrap { overflow-x: auto; }
+}
