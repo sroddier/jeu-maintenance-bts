@@ -24,6 +24,8 @@
  * Un ancien envoi sans ces deux champs reste accepté.
  * Un onglet qui a encore les anciens titres reçoit les deux colonnes à la fin.
  * Les lignes déjà écrites ne sont pas effacées.
+ * Colonnes N3, en fin de ligne : oublis_consignation, rupture_critique, o_vib_achete.
+ * Un envoi de niveau 1 ou 2, ou un ancien envoi, laisse ces trois cellules vides.
  */
 
 var ENTETES_SCORES = [
@@ -51,10 +53,14 @@ var ENTETES_SCORES = [
   "TRS %",
   "Coût global (€)",
   "Coût de référence (€)",
+  "Oublis consignation",
+  "Rupture critique",
+  "O-VIB acheté",
 ];
 
 var ENTETES_SCORES_ANCIENS = ENTETES_SCORES.slice(0, 11);
 var ENTETES_SCORES_BADGES = ENTETES_SCORES.slice(0, 13);
+var ENTETES_SCORES_DETAIL = ENTETES_SCORES.slice(0, 24);
 
 var ENTETES_MEILLEUR = [
   "Prénom",
@@ -82,10 +88,14 @@ var ENTETES_MEILLEUR = [
   "TRS %",
   "Coût global (€)",
   "Coût de référence (€)",
+  "Oublis consignation",
+  "Rupture critique",
+  "O-VIB acheté",
 ];
 
 var ENTETES_MEILLEUR_ANCIENS = ENTETES_MEILLEUR.slice(0, 12);
 var ENTETES_MEILLEUR_BADGES = ENTETES_MEILLEUR.slice(0, 14);
+var ENTETES_MEILLEUR_DETAIL = ENTETES_MEILLEUR.slice(0, 25);
 
 var LETTRES = "A-Za-zàâäéèêëïîôùûüÿçœæÀÂÄÉÈÊËÏÎÔÙÛÜŸÇŒÆáíóúñÁÍÓÚÑ";
 var PSEUDO_OK = new RegExp("^[0-9" + LETTRES + " _.\\-]+$");
@@ -128,6 +138,9 @@ function doPost(e) {
         ligne.trsPct,
         ligne.coutGlobal,
         ligne.coutReference,
+        ligne.oublisConsignation,
+        ligne.ruptureCritique,
+        ligne.oVibAchete,
       ]);
     }
     ecrireMeilleurScore(scores);
@@ -194,6 +207,8 @@ function validerLigne(data) {
   if (!badges) return null;
   var detail = validerDetail(data);
   if (!detail) return null;
+  var n3 = validerN3(data);
+  if (!n3) return null;
   return {
     id: data.id,
     pseudo: data.pseudo,
@@ -217,7 +232,32 @@ function validerLigne(data) {
     trsPct: detail.trsPct,
     coutGlobal: detail.coutGlobal,
     coutReference: detail.coutReference,
+    oublisConsignation: n3.oublisConsignation,
+    ruptureCritique: n3.ruptureCritique,
+    oVibAchete: n3.oVibAchete,
   };
+}
+
+/** Absents : ancien envoi ou niveau 1/2, cellules vides. Présents : entier ≥ 0 et « oui » / « non ». */
+function validerN3(data) {
+  var oublis = celluleOublis(data, "oublis_consignation");
+  var rupture = celluleOuiNon(data, "rupture_critique");
+  var ovib = celluleOuiNon(data, "o_vib_achete");
+  if (oublis === null || rupture === null || ovib === null) return null;
+  return { oublisConsignation: oublis, ruptureCritique: rupture, oVibAchete: ovib };
+}
+
+function celluleOublis(data, cle) {
+  if (!Object.prototype.hasOwnProperty.call(data, cle) || data[cle] === null || data[cle] === "") return "";
+  var n = data[cle];
+  if (typeof n !== "number" || !isFinite(n) || Math.floor(n) !== n || n < 0 || n > 999) return null;
+  return n;
+}
+
+function celluleOuiNon(data, cle) {
+  if (!Object.prototype.hasOwnProperty.call(data, cle) || data[cle] === null || data[cle] === "") return "";
+  if (data[cle] === "oui" || data[cle] === "non") return data[cle];
+  return null;
 }
 
 /** Champ absent ou null : cellule vide. Un nombre hors barème refuse la ligne. */
@@ -259,7 +299,7 @@ function validerBadges(data) {
   if (typeof data.badges_obtenus !== "string" || data.badges_obtenus.length > 80) return null;
   if (!entierDans(data.nb_badges, 0, 8)) return null;
   if (data.badges_obtenus === "") return data.nb_badges === 0 ? { badges: "", nb: 0 } : null;
-  if (!/^F[1-8](, F[1-8])*$/.test(data.badges_obtenus)) return null;
+  if (!/^(F([1-9]|1[01])|Consignateur|Pilote)(, (F([1-9]|1[01])|Consignateur|Pilote))*$/.test(data.badges_obtenus)) return null;
   var morceaux = data.badges_obtenus.split(", ");
   var vus = {};
   for (var i = 0; i < morceaux.length; i++) {
@@ -311,13 +351,13 @@ function preparerClasseur() {
 }
 
 function assurerScores() {
-  var feuille = assurerOnglet("Scores", ENTETES_SCORES, [ENTETES_SCORES_ANCIENS, ENTETES_SCORES_BADGES], true);
+  var feuille = assurerOnglet("Scores", ENTETES_SCORES, [ENTETES_SCORES_ANCIENS, ENTETES_SCORES_BADGES, ENTETES_SCORES_DETAIL], true);
   feuille.getRange("A:A").setNumberFormat("dd/MM/yyyy HH:mm:ss");
   return feuille;
 }
 
 function assurerMeilleur() {
-  var feuille = assurerOnglet("Meilleur score", ENTETES_MEILLEUR, [ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR_BADGES], false);
+  var feuille = assurerOnglet("Meilleur score", ENTETES_MEILLEUR, [ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR_BADGES, ENTETES_MEILLEUR_DETAIL], false);
   feuille.getRange("G:G").setNumberFormat("dd/MM/yyyy HH:mm:ss");
   return feuille;
 }
@@ -441,6 +481,9 @@ function ecrireMeilleurScore(scores) {
       note.trsPct,
       note.coutGlobal,
       note.coutReference,
+      note.oublisConsignation,
+      note.ruptureCritique,
+      note.oVibAchete,
     ]);
   }
   meilleur.getRange(2, 1, notes.length, ENTETES_MEILLEUR.length).setValues(table);
@@ -478,6 +521,9 @@ function lireLignesScores(feuille) {
       trsPct: celluleDetail(row, 21),
       coutGlobal: celluleDetail(row, 22),
       coutReference: celluleDetail(row, 23),
+      oublisConsignation: celluleDetail(row, 24),
+      ruptureCritique: celluleDetail(row, 25),
+      oVibAchete: celluleDetail(row, 26),
     });
   }
   return lignes;
@@ -541,6 +587,9 @@ function calculerNotes(lignes) {
       trsPct: meilleure.trsPct,
       coutGlobal: meilleure.coutGlobal,
       coutReference: meilleure.coutReference,
+      oublisConsignation: meilleure.oublisConsignation,
+      ruptureCritique: meilleure.ruptureCritique,
+      oVibAchete: meilleure.oVibAchete,
     });
   }
   notes.sort(function (a, b) {

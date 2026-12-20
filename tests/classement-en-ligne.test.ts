@@ -72,6 +72,9 @@ describe("ligne envoyée", () => {
       trs_pct: null,
       cout_global: null,
       cout_reference: null,
+      oublis_consignation: "",
+      rupture_critique: "",
+      o_vib_achete: "",
     });
     expect(Object.keys(ligneSql(ligne!)).sort()).toEqual(
       [
@@ -79,6 +82,9 @@ describe("ligne envoyée", () => {
         "badges_obtenus",
         "cout_global",
         "cout_reference",
+        "oublis_consignation",
+        "o_vib_achete",
+        "rupture_critique",
         "etoiles",
         "id",
         "nb_badges",
@@ -209,6 +215,9 @@ function exemple(id: string): LigneResultat {
       coutGlobal: null,
       coutReference: null,
     },
+    oublisConsignation: "",
+    ruptureCritique: "",
+    oVibAchete: "",
   };
 }
 

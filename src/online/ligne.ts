@@ -14,12 +14,18 @@ export interface LigneResultat {
   etoiles: number;
   pctCalculsJustes: number;
   versionJeu: string;
-  /** Codes F1 à F8 séparés par « , ». Vide au niveau 1. */
+  /** Codes F1 à F11, Consignateur ou Pilote, séparés par « , ». Vide au niveau 1. */
   badgesObtenus: string;
   /** 0 à 8. 0 au niveau 1. */
   nbBadges: number;
   /** null : colonne vide, le niveau ne l'utilise pas. */
   detail: DetailPoints;
+  /** Nombre d'oublis / erreurs de consignation. Vide hors niveau 3. */
+  oublisConsignation: number | "";
+  /** « oui » / « non » au niveau 3. Vide hors niveau 3. */
+  ruptureCritique: "" | "oui" | "non";
+  /** « oui » / « non » au niveau 3. Vide hors niveau 3. */
+  oVibAchete: "" | "oui" | "non";
 }
 
 /** Colonnes envoyées. created_at reste vide : le serveur met l'heure. */
@@ -46,6 +52,9 @@ export interface LigneSql {
   trs_pct: number | null;
   cout_global: number | null;
   cout_reference: number | null;
+  oublis_consignation: number | "";
+  rupture_critique: "" | "oui" | "non";
+  o_vib_achete: "" | "oui" | "non";
 }
 
 const UUID =
@@ -75,6 +84,9 @@ export function ligneSql(ligne: LigneResultat): LigneSql {
     trs_pct: ligne.detail.trsPct,
     cout_global: ligne.detail.coutGlobal,
     cout_reference: ligne.detail.coutReference,
+    oublis_consignation: ligne.oublisConsignation,
+    rupture_critique: ligne.ruptureCritique,
+    o_vib_achete: ligne.oVibAchete,
   };
 }
 
@@ -95,8 +107,17 @@ export function ligneValide(ligne: LigneResultat): boolean {
     dansBorne(ligne.pctCalculsJustes) &&
     /^[0-9A-Za-z.+_-]{1,32}$/.test(ligne.versionJeu) &&
     badgesEnvoiValides(ligne.badgesObtenus, ligne.nbBadges) &&
-    detailValide(ligne.detail)
+    detailValide(ligne.detail) &&
+    colonnesN3Valides(ligne)
   );
+}
+
+function colonnesN3Valides(ligne: LigneResultat): boolean {
+  const oublisOk =
+    ligne.oublisConsignation === "" ||
+    (Number.isInteger(ligne.oublisConsignation) && ligne.oublisConsignation >= 0 && ligne.oublisConsignation <= 999);
+  const ouiNon = (valeur: string) => valeur === "" || valeur === "oui" || valeur === "non";
+  return oublisOk && ouiNon(ligne.ruptureCritique) && ouiNon(ligne.oVibAchete);
 }
 
 const PLAFOND_POINTS = 100;

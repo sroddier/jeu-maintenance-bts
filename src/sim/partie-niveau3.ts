@@ -765,7 +765,7 @@ function appliquerIntervention(p: PartieN3, decision: Extract<DecisionN3, { type
   for (const piece of piecesPanne) {
     const stock = quantiteStockN3(p.stock, piece.ref);
     if (choix.approvisionnement === "stock" && stock < piece.quantite) {
-      const verdict = evaluerBesoin(p, piece.ref, piece.quantite, panne.causeFournisseur);
+      const verdict = evaluerBesoin(p, piece.ref, piece.quantite, causeRuptureN3(p, piece.ref, panne.causeFournisseur));
       p.dernierVerdict = verdict;
       if (verdict.rupture && verdict.excusee) {
         p.arbitrageRupture = true;
@@ -1623,11 +1623,19 @@ function evaluerBesoin(p: PartieN3, ref: string, quantite: number, cause: CauseR
     surveillanceOVib: p.surveillanceOVib,
     casseRemM3: p.vibratoire.casse,
     interventionProgrammeeRemM3: p.interventionRemM3Semaine !== null && p.interventionRemM3Semaine !== "attendre",
-    cause,
+    cause: causeRuptureN3(p, ref, cause),
     pcRegle: p.pcParRef[ref] ?? 0,
     pcCorrige: estPieceCritiqueN3(ref) ? pcCorrige(ref) : 0,
     commandeDesQueStockSousPc: p.commandeDesAlerte[ref] === true,
   });
+}
+
+/** E03/E04 restent la cause tant que la commande retardée ou la livraison fausse explique le stock manquant. */
+function causeRuptureN3(p: PartieN3, ref: string, causePanne: CauseRupture): CauseRupture {
+  if (causePanne === "e03" || causePanne === "e04") return causePanne;
+  if (p.commandes.some((commande) => commande.ref === ref && commande.fausse)) return "e04";
+  if (p.commandes.some((commande) => commande.ref === ref && commande.retard && !commande.livree)) return "e03";
+  return null;
 }
 
 function noterAlerte(p: PartieN3, ref: string): void {
@@ -1641,7 +1649,9 @@ function noterAlerte(p: PartieN3, ref: string): void {
 function noterCommandeAlerte(p: PartieN3, ref: string): void {
   if (!estPieceCritiqueN3(ref)) return;
   noterAlerte(p, ref);
-  if (p.tourAlerte[ref] === p.tour) p.commandeDesAlerte[ref] = true;
+  const alerte = p.tourAlerte[ref];
+  // L'alerte tombe souvent en cours de semaine : la commande du planning suivant compte encore comme « dès stock ≤ PC ».
+  if (alerte === p.tour || alerte === p.tour - 1) p.commandeDesAlerte[ref] = true;
 }
 
 function consommer(p: PartieN3, ref: string, qte: number): void {

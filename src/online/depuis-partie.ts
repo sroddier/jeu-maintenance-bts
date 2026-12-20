@@ -28,6 +28,9 @@ export function resultatDepuisPartie(partie: Partie, id: string): LigneResultat 
     badgesObtenus: "",
     nbBadges: 0,
     detail: detailNiveau1(score),
+    oublisConsignation: "",
+    ruptureCritique: "",
+    oVibAchete: "",
   };
   return ligneValide(ligne) ? ligne : null;
 }

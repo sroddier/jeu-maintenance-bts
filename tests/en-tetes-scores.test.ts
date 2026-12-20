@@ -3,42 +3,56 @@ import { describe, expect, it } from "vitest";
 import {
   COLONNES_BADGES,
   COLONNES_DETAIL,
+  COLONNES_N3,
   ENTETES_MEILLEUR,
   ENTETES_MEILLEUR_ANCIENS,
   ENTETES_MEILLEUR_BADGES,
+  ENTETES_MEILLEUR_DETAIL,
   ENTETES_SCORES,
   ENTETES_SCORES_ANCIENS,
   ENTETES_SCORES_BADGES,
+  ENTETES_SCORES_DETAIL,
   badgesEnvoiValides,
   comparerEnTetes,
 } from "../src/online/en-tetes-scores";
 
 const script = readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
 
-const HISTO_SCORES = [ENTETES_SCORES_ANCIENS, ENTETES_SCORES_BADGES];
-const HISTO_MEILLEUR = [ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR_BADGES];
+const HISTO_SCORES = [ENTETES_SCORES_ANCIENS, ENTETES_SCORES_BADGES, ENTETES_SCORES_DETAIL];
+const HISTO_MEILLEUR = [ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR_BADGES, ENTETES_MEILLEUR_DETAIL];
 
 describe("en-têtes du tableur", () => {
   it("ajoute le détail après les badges, depuis les deux anciens jeux de titres", () => {
-    expect(ENTETES_SCORES.slice(-COLONNES_DETAIL.length)).toEqual([...COLONNES_DETAIL]);
-    expect(ENTETES_SCORES.slice(-COLONNES_DETAIL.length - 2, -COLONNES_DETAIL.length)).toEqual([...COLONNES_BADGES]);
-    expect(ENTETES_MEILLEUR.slice(-COLONNES_DETAIL.length)).toEqual([...COLONNES_DETAIL]);
+    expect(ENTETES_SCORES.slice(-COLONNES_N3.length)).toEqual([...COLONNES_N3]);
+    expect(ENTETES_SCORES.slice(-COLONNES_N3.length - COLONNES_DETAIL.length, -COLONNES_N3.length)).toEqual([...COLONNES_DETAIL]);
+    expect(ENTETES_SCORES.slice(-COLONNES_N3.length - COLONNES_DETAIL.length - 2, -COLONNES_N3.length - COLONNES_DETAIL.length)).toEqual([...COLONNES_BADGES]);
+    expect(ENTETES_MEILLEUR.slice(-COLONNES_N3.length)).toEqual([...COLONNES_N3]);
     expect(comparerEnTetes([], ENTETES_SCORES, HISTO_SCORES)).toEqual({ action: "ecrire" });
     expect(comparerEnTetes(ENTETES_SCORES, ENTETES_SCORES, HISTO_SCORES)).toEqual({ action: "ok" });
     expect(comparerEnTetes(ENTETES_SCORES_ANCIENS, ENTETES_SCORES, HISTO_SCORES)).toEqual({
       action: "ajouter",
       depuis: ENTETES_SCORES_ANCIENS.length,
-      colonnes: [...COLONNES_BADGES, ...COLONNES_DETAIL],
+      colonnes: [...COLONNES_BADGES, ...COLONNES_DETAIL, ...COLONNES_N3],
     });
     expect(comparerEnTetes(ENTETES_SCORES_BADGES, ENTETES_SCORES, HISTO_SCORES)).toEqual({
       action: "ajouter",
       depuis: ENTETES_SCORES_BADGES.length,
-      colonnes: [...COLONNES_DETAIL],
+      colonnes: [...COLONNES_DETAIL, ...COLONNES_N3],
+    });
+    expect(comparerEnTetes(ENTETES_SCORES_DETAIL, ENTETES_SCORES, HISTO_SCORES)).toEqual({
+      action: "ajouter",
+      depuis: ENTETES_SCORES_DETAIL.length,
+      colonnes: [...COLONNES_N3],
     });
     expect(comparerEnTetes([...ENTETES_MEILLEUR_BADGES, ""], ENTETES_MEILLEUR, HISTO_MEILLEUR)).toEqual({
       action: "ajouter",
       depuis: ENTETES_MEILLEUR_BADGES.length,
-      colonnes: [...COLONNES_DETAIL],
+      colonnes: [...COLONNES_DETAIL, ...COLONNES_N3],
+    });
+    expect(comparerEnTetes(ENTETES_MEILLEUR_DETAIL, ENTETES_MEILLEUR, HISTO_MEILLEUR)).toEqual({
+      action: "ajouter",
+      depuis: ENTETES_MEILLEUR_DETAIL.length,
+      colonnes: [...COLONNES_N3],
     });
     expect(comparerEnTetes(ENTETES_MEILLEUR_ANCIENS, ENTETES_MEILLEUR, HISTO_MEILLEUR).action).toBe("ajouter");
     const melange: string[] = [...ENTETES_SCORES_ANCIENS];
@@ -59,9 +73,11 @@ describe("en-têtes du tableur", () => {
       [...ENTETES_SCORES, ""],
       [...ENTETES_SCORES_ANCIENS],
       [...ENTETES_SCORES_BADGES],
+      [...ENTETES_SCORES_DETAIL],
       [...ENTETES_SCORES_BADGES, "", ""],
       [...ENTETES_MEILLEUR_ANCIENS],
       [...ENTETES_MEILLEUR_BADGES],
+      [...ENTETES_MEILLEUR_DETAIL],
       [...ENTETES_SCORES_ANCIENS, "Badges obtenus"],
     ];
     for (const presents of cas) {
@@ -78,6 +94,7 @@ describe("en-têtes du tableur", () => {
   it("accepte un ancien envoi sans badges, et un envoi F1, F2 avec le bon nombre", () => {
     expect(badgesEnvoiValides("", 0)).toBe(true);
     expect(badgesEnvoiValides("F1, F2, F4", 3)).toBe(true);
+    expect(badgesEnvoiValides("F9, F10, F11, Consignateur, Pilote", 5)).toBe(true);
     expect(badgesEnvoiValides("F1, F2", 3)).toBe(false);
     expect(badgesEnvoiValides("F1, F1", 2)).toBe(false);
     expect(badgesEnvoiValides("Oeil", 1)).toBe(false);

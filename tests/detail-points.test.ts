@@ -72,5 +72,8 @@ function ligneNiveau(niveau: number, score: number, ao: number, detail: ReturnTy
     badgesObtenus: niveau === 2 ? "F1" : "",
     nbBadges: niveau === 2 ? 1 : 0,
     detail,
+    oublisConsignation: "",
+    ruptureCritique: "",
+    oVibAchete: "",
   };
 }
