@@ -43,6 +43,7 @@ import { normaliserPseudo, pseudoValide } from "../online/pseudo";
 import { stockageNavigateur } from "../online/stockage";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
 import { htmlCarte } from "./carte-joueur";
+import { htmlIllustrationPanne } from "./illustration-panne";
 import { colonnesBadgesPrevu, estIdFormation } from "../sim/formations-n2";
 import { detailNiveau2 } from "../online/detail-points";
 import {
@@ -622,6 +623,7 @@ function ecranEvenements(): string {
   return `<section class="carte"><h2>Semaine ${partie.tour}</h2>
     ${carte}
     ${detail}
+    ${partie.panne ? htmlIllustrationPanne(partie.panne.modeId, partie.panne.eqId, partie.panne.diagnostic) : ""}
     <ul class="recit">${partie.recit
       .filter((ligne) => ligne.tour === partie!.tour)
       .map((ligne) => `<li>${esc(ligne.texte)}</li>`)
@@ -640,6 +642,7 @@ function ecranDiagnostic(): string {
   const message = diagnostic.message ? `<p class="${negatif ? "alerte" : "ok"}">${esc(diagnostic.message)}</p>` : "";
   const corps = diagnostic.etape === "famille" ? radiosFamille() : radiosMode(panne);
   return `<section class="carte"><h2>Diagnostic · ${esc(nom(panne.eqId))}</h2>
+    ${htmlIllustrationPanne(panne.modeId, panne.eqId, diagnostic)}
     <p>${esc(libelleHoraire(panne.heure, heuresParSemaine()))}. La ligne est arrêtée. Le code de mode n'est pas affiché : pars des symptômes.</p>
     <p><strong>${esc(fiche.symptomes)}</strong></p>
     <form data-form="n2-diagnostic">
@@ -691,7 +694,11 @@ function ecranMiniDefi(): string {
         `<label class="ligne"><input type="radio" name="reponse" value="${esc(item.id)}" required><span>${esc(item.texte)}</span></label>`,
     )
     .join("");
+  const illustration = partie?.panne
+    ? htmlIllustrationPanne(partie.panne.modeId, partie.panne.eqId, partie.panne.diagnostic)
+    : "";
   return `<section class="carte"><h2>${esc(defi.titre)}</h2>
+    ${illustration}
     <p>${esc(defi.enonce)}</p>
     <form data-form="n2-mini-defi">
       <fieldset><legend>${defi.domaine === "electrique" ? "Électricité" : "Mécanique"}</legend>${choix}</fieldset>
@@ -742,6 +749,7 @@ function ecranIntervenir(): string {
   const depasse = devis?.achat?.lignes.some((ligne) => ligne.depasse) ?? false;
   return `<section class="grille deux"><div class="carte">
       <h2>${panne.rechute ? "La panne revient" : "Panne"} · ${esc(panne.eqId)}</h2>
+      ${htmlIllustrationPanne(panne.modeId, panne.eqId, panne.diagnostic)}
       ${panne.defiMessage ? `<p class="${panne.defiMessage.startsWith("Mini-défi réussi") ? "ok" : "alerte"}">${esc(panne.defiMessage)}</p>` : ""}
       <p><strong>${esc(mode.designation)}</strong> · ${esc(mode.id_mode)}<br>${esc(libelleHoraire(panne.heure, heuresParSemaine()))}</p>
       <p>Détection ${formatHeures(partie.panne.detection + supplementDiagnostic(partie.panne.diagnostic))} · réparation estimée ${formatHeures(panne.reparation)} · remise ${formatHeures(panne.remise)}.</p>

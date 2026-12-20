@@ -75,6 +75,7 @@ import { stockageNavigateur } from "../online/stockage";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
 import { htmlCarteN3 } from "./carte-joueur-n3";
 import { htmlCourbeVibratoire } from "./courbe-vib";
+import { htmlIllustrationPanne } from "./illustration-panne";
 import {
   annonceFormationN3,
   clicFormationN3,
@@ -790,6 +791,7 @@ function ecranEvenements(): string {
   const suite =
     partie.suite === "consignation" ? "Consigner avant d'intervenir" : partie.suite === "intervenir" ? "Décider de l'intervention" : "Passer au bilan";
   return `<section class="carte"><h2>Semaine ${partie.tour} — événements</h2>
+    ${partie.panne ? htmlIllustrationPanne(partie.panne.modeId, partie.panne.eqId, partie.panne.diagnostic) : ""}
     <ul class="recit">${partie.recit
       .filter((ligne) => ligne.tour === partie!.tour)
       .map((ligne) => `<li>${esc(ligne.texte)}</li>`)
@@ -828,6 +830,7 @@ export function htmlConsignationN3(p: PartieN3): string {
       : "";
   return `<section class="carte consignation">
     <h2>Consigner · ${esc(panne.eqId)}</h2>
+    ${htmlIllustrationPanne(panne.modeId, panne.eqId, panne.diagnostic)}
     <p><strong>${esc(mode.designation)}</strong> · ${esc(libelleHoraire(panne.heure, heuresParSemaine()))}</p>
     <p>Type exigé : <strong>${typeRequis === "electrique" ? "électrique (NF C18-510)" : "les deux (NF C18-510 et ISO 14118)"}</strong>.</p>
     ${
@@ -890,6 +893,7 @@ function ecranDiagnostic(): string {
             .join("")}
         </fieldset>`;
   return `<section class="carte"><h2>Diagnostic · ${esc(nom(panne.eqId))}</h2>
+    ${htmlIllustrationPanne(panne.modeId, panne.eqId, diagnostic)}
     <p>${esc(libelleHoraire(panne.heure, heuresParSemaine()))}. Pars des symptômes.</p>
     <p><strong>${esc(fiche.symptomes)}</strong></p>
     <form data-form="n3-diagnostic">${corps}${message}
@@ -924,6 +928,7 @@ function ecranIntervenir(): string {
   const stockInsuffisant = panne.pieces.some((piece) => quantiteStockN3(partie!.stock, piece.ref) < piece.quantite);
   return `<section class="grille deux"><div class="carte">
       <h2>Intervenir · ${esc(panne.eqId)}</h2>
+      ${htmlIllustrationPanne(panne.modeId, panne.eqId, panne.diagnostic)}
       <p class="ok">Consignation validée.</p>
       <p><strong>${esc(mode.designation)}</strong> · ${esc(mode.id_mode)}<br>${esc(libelleHoraire(panne.heure, heuresParSemaine()))}</p>
       <p>Détection ${formatHeures(panne.detection + supplementDiagnostic(panne.diagnostic))} · réparation estimée ${formatHeures(panne.reparation)} · remise ${formatHeures(panne.remise)}.</p>
