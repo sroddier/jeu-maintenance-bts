@@ -15,6 +15,7 @@ const extensions = new Set([".png", ".jpg", ".jpeg"]);
 function largeurMax(nom) {
   if (nom.startsWith("portrait-")) return 512;
   if (nom.startsWith("evt-")) return 800;
+  if (nom.startsWith("panne-")) return 1280;
   return 1920;
 }
 

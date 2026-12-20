@@ -32,6 +32,7 @@ import {
   usine,
 } from "../sim/usine";
 import { habillerNarration, installerNarration } from "./narration";
+import { htmlIllustrationPanne } from "./illustration-panne";
 import {
   brancherDessinNiveau2,
   changeNiveau2,
@@ -357,6 +358,7 @@ function phaseEvenements(): string {
   const suite = p.suite === "intervenir" ? "Décider de l'intervention" : "Passer au bilan";
   return `<section class="carte"><h2>Semaine ${p.tour} — événements</h2>
     ${barre(p)}
+    ${p.panne ? htmlIllustrationPanne(p.panne.modeId, "REM") : ""}
     <ul class="recit">${p.recit
       .filter((l) => l.tour === p.tour)
       .map((l) => `<li>${esc(l.texte)}</li>`)
@@ -397,6 +399,7 @@ function phaseIntervenir(): string {
           <span>Inventaire</span>
         </button>
       </div>
+      ${htmlIllustrationPanne(panne.modeId, "REM")}
       <p><strong>${esc(mode.designation)}</strong> · ${esc(mode.id_mode)}<br>
       ${esc(libelleHoraire(panne.heure, heuresParSemaine()))} · détection : ${esc(mode.mode_detection)}</p>
       <p>Détection constatée : ${formatHeures(panne.detection)}. Réparation curative estimée : ${formatHeures(panne.reparation)}. Remise en service estimée : ${formatHeures(panne.remise)}.</p>
