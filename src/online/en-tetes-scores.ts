@@ -47,8 +47,14 @@ export const COLONNES_DETAIL = [
   "Coût de référence (€)",
 ] as const;
 
-export const ENTETES_SCORES = [...ENTETES_SCORES_BADGES, ...COLONNES_DETAIL];
-export const ENTETES_MEILLEUR = [...ENTETES_MEILLEUR_BADGES, ...COLONNES_DETAIL];
+/** Titres d'avant les colonnes N3. Le script les reconnaît et ajoute les trois colonnes à la fin. */
+export const ENTETES_SCORES_DETAIL = [...ENTETES_SCORES_BADGES, ...COLONNES_DETAIL] as const;
+export const ENTETES_MEILLEUR_DETAIL = [...ENTETES_MEILLEUR_BADGES, ...COLONNES_DETAIL] as const;
+
+export const COLONNES_N3 = ["Oublis consignation", "Rupture critique", "O-VIB acheté"] as const;
+
+export const ENTETES_SCORES = [...ENTETES_SCORES_DETAIL, ...COLONNES_N3];
+export const ENTETES_MEILLEUR = [...ENTETES_MEILLEUR_DETAIL, ...COLONNES_N3];
 
 export type DecisionEnTetes =
   | { action: "ecrire" }
@@ -82,7 +88,7 @@ export function comparerEnTetes(
 export function badgesEnvoiValides(texte: string, nb: number): boolean {
   if (!Number.isInteger(nb) || nb < 0 || nb > 8) return false;
   if (texte === "") return nb === 0;
-  if (!/^(F[1-8])(, F[1-8])*$/.test(texte)) return false;
+  if (!/^(F([1-9]|1[01])|Consignateur|Pilote)(, (F([1-9]|1[01])|Consignateur|Pilote))*$/.test(texte)) return false;
   const ids = texte.split(", ");
   if (new Set(ids).size !== ids.length) return false;
   return ids.length === nb;

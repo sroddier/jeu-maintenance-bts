@@ -52,6 +52,9 @@ describe("message envoyé", () => {
       trs_pct: null,
       cout_global: null,
       cout_reference: null,
+      oublis_consignation: "",
+      rupture_critique: "",
+      o_vib_achete: "",
     });
     expect(corps).not.toContain("created_at");
     expect(corps).not.toContain("tentative");
@@ -241,6 +244,9 @@ describe("configuration et script", () => {
       "TRS %",
       "Coût global (€)",
       "Coût de référence (€)",
+      "Oublis consignation",
+      "Rupture critique",
+      "O-VIB acheté",
     ]) {
       const ici = enTetes.indexOf(`"${nom}"`);
       expect(ici).toBeGreaterThan(position);
@@ -277,6 +283,9 @@ function exemple(id: string): LigneResultat {
     badgesObtenus: "",
     nbBadges: 0,
     detail: detailNiveau1Exemple(),
+    oublisConsignation: "",
+    ruptureCritique: "",
+    oVibAchete: "",
   };
 }
 

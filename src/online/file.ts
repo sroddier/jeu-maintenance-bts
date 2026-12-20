@@ -74,6 +74,9 @@ function normaliserLigne(valeur: unknown): LigneResultat | null {
     badgesObtenus: typeof ligne.badgesObtenus === "string" ? ligne.badgesObtenus : "",
     nbBadges: Number.isInteger(ligne.nbBadges) ? Number(ligne.nbBadges) : 0,
     detail: detailDepuis(ligne.detail),
+    oublisConsignation: oublisDepuis(ligne.oublisConsignation),
+    ruptureCritique: ouiNonDepuis(ligne.ruptureCritique),
+    oVibAchete: ouiNonDepuis(ligne.oVibAchete),
   };
   return ligneValide(candidat) ? candidat : null;
 }
@@ -97,4 +100,13 @@ function detailDepuis(valeur: unknown): DetailPoints {
 
 function nombreOuNull(n: unknown): number | null {
   return typeof n === "number" && Number.isFinite(n) ? n : null;
+}
+
+function oublisDepuis(valeur: unknown): number | "" {
+  if (valeur === "" || valeur == null) return "";
+  return typeof valeur === "number" && Number.isInteger(valeur) ? valeur : "";
+}
+
+function ouiNonDepuis(valeur: unknown): "" | "oui" | "non" {
+  return valeur === "oui" || valeur === "non" ? valeur : "";
 }

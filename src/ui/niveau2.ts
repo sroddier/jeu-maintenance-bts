@@ -1181,6 +1181,9 @@ function envoyerScore(): void {
     badgesObtenus: badges.badgesObtenus,
     nbBadges: badges.nombreBadges,
     detail: detailNiveau2(evaluation.score, evaluation.photo.trs, evaluation.coutGlobal, evaluation.coutReference),
+    oublisConsignation: "",
+    ruptureCritique: "",
+    oVibAchete: "",
   };
   if (!ligneValide(ligne)) {
     statutScore = "Score non envoyé : la ligne a été refusée.";

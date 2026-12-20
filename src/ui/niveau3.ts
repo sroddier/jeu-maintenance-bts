@@ -66,6 +66,12 @@ import { ACTIONS_PREVENTIVES, TAUX_SAMEDI_EUR_H } from "../sim/variete-n2";
 import { tacheN3DuTour } from "../sim/variete-n3";
 import { depannageAutorise, heuresParSemaine, modeQuelconque, pieceParRef, regleDepannage, usine } from "../sim/usine";
 import { graineDepuisTexte, suivant } from "../sim/prng";
+import { URL_ENVOI_SCORES } from "../online/config";
+import { resultatDepuisPartieN3 } from "../online/depuis-partie-n3";
+import { deposerResultat } from "../online/envoi";
+import { clientFeuille, messageApresEnvoi, urlEnvoiUtilisable } from "../online/feuille";
+import { dejaEnvoye } from "../online/file";
+import { stockageNavigateur } from "../online/stockage";
 import { htmlPieces, lignesPieces, type EtatStockInventaire } from "./inventaire";
 import { htmlCarteN3 } from "./carte-joueur-n3";
 import { htmlCourbeVibratoire } from "./courbe-vib";
@@ -81,6 +87,7 @@ import {
 } from "./formation-n3";
 
 const CLE = "jeu-maintenance-bts-niveau3";
+const CLE_ID = "jeu-maintenance-bts-id-niveau3";
 
 type Surface = "off" | "partie";
 
@@ -112,9 +119,11 @@ let magasin = false;
 let carte = false;
 let formationsReporteesTour = 0;
 let formationsReportees = new Set<IdFormationN3>();
+let statutScore = "";
+let redessiner: () => void = () => undefined;
 
-export function brancherDessinNiveau3(_fn: () => void): void {
-  /* le dessin est déclenché par app.ts, comme au niveau 2 */
+export function brancherDessinNiveau3(fn: () => void): void {
+  redessiner = fn;
 }
 
 export function surfaceNiveau3(): Surface {
@@ -135,6 +144,8 @@ export function commencerNiveau3(seed: string, pseudo: string): void {
   flash = "";
   reinitialiserBrouillons();
   magasin = false;
+  statutScore = "";
+  localStorage.setItem(CLE_ID, crypto.randomUUID());
   sauver();
 }
 
@@ -147,6 +158,7 @@ export function reprendreNiveau3(): boolean {
   surface = "partie";
   flash = "";
   reinitialiserBrouillons();
+  if (partie.phase === "termine") void envoyerScore();
   return true;
 }
 
@@ -509,6 +521,7 @@ function agir(decision: DecisionN3): void {
   flash = "";
   partie = suivante;
   sauver();
+  if (partie.phase === "termine") void envoyerScore();
 }
 
 function bandeau(): string {
@@ -1031,6 +1044,7 @@ function pageFin(): string {
       <p>Justesse : preuves ${formatNombre(score.pointsPreuves, 1)} / 8 · lectures ${formatNombre(score.pointsLectures, 1)} / 8 · PC ${formatNombre(score.pointsPc, 1)} / 6 · atelier ${formatNombre(score.pointsAtelier, 1)} / 3.</p>
       <p>Malus sécurité : −${formatNombre(score.malusSecurite, 0)} (plafond 15), retiré avant étoiles et note /20.</p>
       <p>Condition de passage : aucune rupture critique non excusée. ${partie.badgePilote ? "Badge Pilote obtenu." : "Badge Pilote non obtenu."}</p>
+      ${statutScore ? `<p class="muted">${esc(statutScore)}</p>` : ""}
       <div class="chiffres">
         <div class="chiffre"><b>${formatPourcent(evaluation.photo.parMachine.REM?.Ao ?? 0)}</b><span>Ao remplisseuse</span></div>
         <div class="chiffre"><b>${formatPourcent(evaluation.photo.aLigne)}</b><span>A_ligne</span></div>
@@ -1307,6 +1321,31 @@ function telecharger(): void {
   lien.download = `niveau3-${partie.pseudo || "partie"}-${partie.seedLabel}.csv`;
   lien.click();
   URL.revokeObjectURL(lien.href);
+}
+
+function envoyerScore(): void {
+  if (!partie || partie.phase !== "termine") return;
+  const stockage = stockageNavigateur();
+  const id = localStorage.getItem(CLE_ID) || crypto.randomUUID();
+  const ligne = resultatDepuisPartieN3(partie, id);
+  if (!ligne) {
+    statutScore = "Score non envoyé : la ligne a été refusée.";
+    return;
+  }
+  if (dejaEnvoye(stockage, id)) {
+    statutScore = messageApresEnvoi("envoye", URL_ENVOI_SCORES);
+    return;
+  }
+  statutScore = urlEnvoiUtilisable(URL_ENVOI_SCORES) ? "Envoi du score…" : messageApresEnvoi("en_attente", URL_ENVOI_SCORES);
+  void deposerResultat(ligne, clientFeuille(), stockage)
+    .then((statut) => {
+      statutScore = messageApresEnvoi(statut, URL_ENVOI_SCORES);
+      redessiner();
+    })
+    .catch(() => {
+      statutScore = messageApresEnvoi("en_attente", URL_ENVOI_SCORES);
+      redessiner();
+    });
 }
 
 function sauver(): void {
