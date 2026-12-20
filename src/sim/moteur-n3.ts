@@ -1,7 +1,6 @@
 /**
  * État minimal du moteur N3 pour le stock, le budget et la rupture.
- * La boucle Planifier → Événements → Intervenir → Bilan, la consignation
- * et la vibratoire seront branchées dans les PR suivantes.
+ * La boucle complète, la consignation et la vibratoire vivent dans `partie-niveau3.ts`.
  */
 import {
   acheterOutilVibratoire,
